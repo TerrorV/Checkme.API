@@ -36,6 +36,9 @@ var app = builder.Build();
 // D5: the schema is created or upgraded before the first request.
 await app.Services.MigrateCheckmeDatabaseAsync();
 
+// One structured log entry per request, without list IDs or contents (RequestLogging.cs).
+app.UseCheckmeRequestLogging();
+
 // Unhandled exceptions and bare error status codes become RFC 7807 problem documents.
 app.UseExceptionHandler();
 app.UseStatusCodePages();
