@@ -1,0 +1,82 @@
+namespace Checkme.BL.Domain;
+
+/// <summary>
+/// A checklist in memory: its version, every item including removed ones, and the results of
+/// previously applied ops. Changed only through <see cref="ListOps.Apply"/>.
+/// </summary>
+public sealed class List
+{
+    private readonly System.Collections.Generic.List<Item> _items = [];
+    private readonly Dictionary<Guid, int> _indexById = [];
+    private readonly Dictionary<Guid, OpResult> _appliedOps = [];
+
+    /// <summary>Creates an empty list at version 0.</summary>
+    public List(Guid id)
+    {
+        Id = id;
+    }
+
+    /// <summary>Rehydrates a stored list.</summary>
+    /// <param name="id">List id.</param>
+    /// <param name="version">Current version.</param>
+    /// <param name="items">All items, removed ones included, in display order.</param>
+    /// <param name="appliedOps">
+    /// Stored op results. Must contain at least the results for every opId of the batch about to be
+    /// applied; older entries may be left out.
+    /// </param>
+    public List(Guid id, int version, IEnumerable<Item> items, IEnumerable<OpResult> appliedOps)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(version);
+        Id = id;
+        Version = version;
+        foreach (var item in items)
+        {
+            if (!_indexById.TryAdd(item.Id, _items.Count))
+            {
+                throw new ArgumentException($"Duplicate item id {item.Id}.", nameof(items));
+            }
+
+            _items.Add(item);
+        }
+
+        foreach (var result in appliedOps)
+        {
+            _appliedOps[result.OpId] = result;
+        }
+    }
+
+    public Guid Id { get; }
+
+    /// <summary>Raised by one for every op that changes something (rule 1).</summary>
+    public int Version { get; internal set; }
+
+    /// <summary>All items, removed ones included.</summary>
+    public IReadOnlyList<Item> AllItems => _items;
+
+    /// <summary>The items a client sees: removed items left out.</summary>
+    public IEnumerable<Item> LiveItems => _items.Where(i => !i.Removed);
+
+    public IReadOnlyDictionary<Guid, OpResult> AppliedOps => _appliedOps;
+
+    public Item? Find(Guid itemId) => _indexById.TryGetValue(itemId, out var index) ? _items[index] : null;
+
+    internal void Add(Item item)
+    {
+        _indexById.Add(item.Id, _items.Count);
+        _items.Add(item);
+    }
+
+    internal void Replace(Item item) => _items[_indexById[item.Id]] = item;
+
+    internal void RecordOp(OpResult result) => _appliedOps.Add(result.OpId, result);
+
+    /// <summary>Rule 4/5: the live item whose trimmed name matches, ignoring case.</summary>
+    internal Item? FindLiveByName(string name, Guid? except = null)
+    {
+        var key = name.Trim();
+        return _items.FirstOrDefault(i =>
+            !i.Removed
+            && i.Id != except
+            && string.Equals(i.Name.Trim(), key, StringComparison.OrdinalIgnoreCase));
+    }
+}
