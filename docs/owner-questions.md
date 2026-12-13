@@ -1,0 +1,29 @@
+# Owner questions - InventoryService + Checkme
+
+The single list of decisions waiting on the owner. Agents keep working on the working assumption until answered.
+**Relaying an answer:** quote the owner verbatim under the question, set Status to ANSWERED with the date, commit on `dev`. The lead role then updates PLAN/BACKLOG.
+
+## Q-01 Push `dev` branches to GitHub (INV-002, CM-002)
+- Status: OPEN
+- Question: may the agents push `dev` of InventoryService, Checkme.API and Check-me to origin? Pushing `dev` does not deploy; only `main` does.
+- Working assumption: everything stays local on the node.
+
+## Q-02 Export of the production `checkme` blob container (CM-021)
+- Status: OPEN
+- Question: export the container to a folder on the node outside any repo, so the import can be rehearsed on real data.
+- Working assumption: the import is tested on sample files only.
+
+## Q-03 Hosting (CM-050, INV-061; Checkme PLAN D9)
+- Status: OPEN
+- Question: confirm one Linux host running both APIs and the client behind a TLS reverse proxy on one origin, or choose another; name the host and domain.
+- Working assumption: everything runs locally.
+
+## Q-04 Real shopping-list ID for inventory intake (INV-035)
+- Status: OPEN
+- Question: which Checkme list feeds intake? Give the ID privately; it goes into configuration, not the repo.
+- Working assumption: a throwaway test list.
+
+## Q-05 Production cutover (CM-052, INV-061)
+- Status: OPEN (not needed before M5)
+- Question: approve the switch from the Azure app to the new services, and the deploy.
+- Working assumption: Azure production keeps running the old version.

@@ -1,6 +1,6 @@
 # Backlog - Checkme (Checkme.API + Check-me)
 
-Legend: [ ] todo, [~] in progress, [x] done. Dep = prerequisites. AC = acceptance criteria.
+Legend: [ ] todo, [~] in progress, [r] review (waiting for the verifier), [x] done (verified), [!] blocked (reason after BLOCKED:). Dep = prerequisites. AC = acceptance criteria.
 Sizes: S (<=0.5d), M (1-2d). Split anything bigger before starting.
 Tracks: **API** = repo Checkme.API (E0, E1, E2, E5). **Client** = repo Check-me (E3, E4). One agent per track.
 Order: first unticked task in your track whose Dep are ticked. IDs are stable. Rules: ../AGENTS.md. Why: PLAN.md. Contract: api-v2.md.
