@@ -45,7 +45,7 @@ Out of scope: accounts and login, native apps, file attachments.
 | D7 | A list ID is a secret link. No endpoint enumerates lists. File upload is removed. | Closes the open doors without adding accounts. |
 | D8 | `net10.0` (LTS to November 2028); Vite, current React and MUI, TypeScript, Vitest. | Supported platforms. |
 | D9 | **Hosting default:** one Linux host runs both APIs and serves the built client behind a TLS reverse proxy on one origin; SQLite files backed up nightly. Owner confirms or changes at CM-050. | Simplest thing that runs both services; SQLite needs a local disk, which Azure App Service does not give reliably. |
-| D10 | Legacy lists are imported once from an export of the `checkme` blob container, keeping list IDs. The old browser `localStorage` list is adopted by the new client on first run. | Nobody loses a list. |
+| D10 | **Revised 2026-12-13 (owner):** no legacy import. The owner treats the `checkme` blob data as invalid, so v2 starts with an empty database; CM-020, CM-021 and CM-036 are dropped. | Owner: "assume the blob is filled with invalid data". |
 | D11 | Inventory screens live in this client, talking to InventoryService directly with its API key (stored in the browser). | One app for the household; InventoryService stays API-only. |
 | D12 | Agents commit on local branch `dev` in each repo. Pushing, merging to `main` and deploying are owner-approved steps. | A push to `main` is a production deploy today. |
 
@@ -57,7 +57,7 @@ Sizes: S = 0.5d, M = 1.5d. Estimates compare options; they are not commitments.
 | --- | --- | --- | --- | --- |
 | M0 Foundations | CM-001..004 | API | Both repos on `dev`; `./scripts/check.sh` green in the API repo; deploy-on-push removed from the `dev` workflows | 3d |
 | M1 API v2 | CM-010..017 | API | Contract tests cover every rule in api-v2.md; two concurrent writers lose nothing; `openapi-v2.json` published | 8d |
-| M2 Legacy import | CM-020..021 | API | Sample export imports; rerun changes nothing; rehearsal on the real export | 2d |
+| M2 Legacy import | dropped (D10) | - | - | 0d |
 | M3 Client | CM-030..037 | Client | Offline add survives reload and reaches the server once; change in one browser shows in another; no critical/high advisories in runtime dependencies | 9d |
 | M4 Inventory screens | CM-040..043 | Client | Owner walks intake -> assign -> deduct -> reorder in the app against local services | 5d |
 | M5 Cutover | CM-050..052 | API | Owner confirms hosting; restore drill done; production switched; old Azure app stopped | 2.5d |
@@ -79,7 +79,6 @@ Three agents can work at once, one per repo. The only cross-repo waits are CM-01
 | Gate | What the owner does | Default until then |
 | --- | --- | --- |
 | CM-002 | Approve pushing `dev` branches to GitHub | Work stays local on the node |
-| CM-021 | Export the `checkme` blob container and hand over the folder | Import tested on sample files only |
 | CM-050 | Confirm hosting (D9) or choose another | Everything runs locally |
 | CM-052 | Approve production cutover | Azure production keeps running the old version |
 
