@@ -1,0 +1,12 @@
+# AGENTS.md - Checkme (Checkme.API + Check-me)
+
+- Canonical worktrees on the Engineering node: /home/openclaw/workspaces/Checkme.API (API) and /home/openclaw/workspaces/Check-me (web client).
+- The plan is docs/PLAN.md, the work queue docs/BACKLOG.md, the API contract docs/api-v2.md - all in the Checkme.API repo and covering both repos.
+- Pick the first unticked task in your track (API or Client, see BACKLOG.md) whose Dep tasks are all ticked. One task per run and per commit. One agent per repo at a time.
+- Before committing: `./scripts/check.sh` in the repo you changed must exit 0. If a tool is missing, stop and report the exact error; do not tick the task.
+- Commit on the local branch `dev` with a Conventional Commit subject carrying the task ID, e.g. `feat(CM-012): add ops endpoint`. Tick the task in Checkme.API/docs/BACKLOG.md.
+- docs/api-v2.md is the contract. Change it only in a task that says so, and in the same commit as the code.
+- **A push to `main` of either repo deploys to production today.** Never push, merge to main, deploy, or touch the production Azure app or storage without the owner's approval for that action.
+- Never call the production endpoint `GET /api/v1/Lists`; it returns other people's lists.
+- Never commit secrets, database files, exported production data, or build output. Preserve unrelated working-tree changes.
+- If no task is unblocked, say so in one line and stop.

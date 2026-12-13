@@ -1,0 +1,91 @@
+# Checkme plan (Checkme.API + Check-me client)
+
+Revision 2 (2026-12-12). **Set by the boss agent; the owner put all design choices on the table.** Revision 1 (same day, repair-then-extend) is replaced.
+Work queue: [BACKLOG.md](BACKLOG.md). Contract: [api-v2.md](api-v2.md). Sister plan: `/home/openclaw/workspaces/InventoryService/docs/PLAN.md`.
+
+## Goal
+
+Relaunch Checkme as a small, dependable shared checklist and the household's front door:
+
+1. Nothing a user types is lost - offline, on a bad connection, or when two people edit at once.
+2. The service is safe to leave on the public internet.
+3. InventoryService can read purchases and add items through a stable contract.
+4. The same web app shows the inventory screens (intake, stock, deductions, reorder).
+
+Out of scope: accounts and login, native apps, file attachments.
+
+## Where the project stands (verified 2026-12-12 by reading the code; the old API was not run)
+
+- API: `net6.0` (out of support since November 2024), last commit 2023-07-30. Client: Create React App, React 17, Material-UI 4, last commit 2022-11-03; `npm audit` reports 224 advisories (23 critical, 64 high), mostly build tooling.
+- **A push to `main` of either repo deploys to production** (Azure App Service `checkme-app-api`; Azure Static Web Apps). No tests run first.
+- `GET /api/v1/Lists` returns every user's lists. `POST /api/v1/Resources` stores any file from anyone. CORS allows everything. The `timestamp` wait blocks a server thread without limit.
+- Data loss: `PUT /Lists/{id}` discards its own merge; item calls fail after a restart until the list is read; a disconnected live-update subscriber makes later changes report `404`; no concurrency control on the stored document.
+- Items are bare strings addressed in the URL: no ID, no quantity, renames change identity.
+- Client: API calls are fire-and-forget; an offline edit is overwritten by the server copy on next start; the merge helper reads the wrong list. It registers no service worker, so browsers load whatever is deployed.
+- The single API test is broken by inspection (wrong ID format in its mock, nothing awaited).
+
+## What revision 2 changes
+
+1. **Rebuild instead of repair.** Almost every defect comes from two choices: items as strings, and a whole list held in static memory and rewritten as one blob. Fixing v1 first would spend about a week on code the v2 model deletes. The API core is about 500 lines; rebuilding it with tests is cheaper and safer.
+2. **No v1 compatibility layer.** The client is rebuilt against v2 and ships at the same moment. Because the old client has no service worker, every browser gets the new one on its next visit. Existing lists are imported with their IDs, so saved links keep working.
+3. **SQLite replaces Azure Blob.** Transactions give correct concurrent edits and an ordered change log without hand-built locking.
+4. **Hosting has a default** (D9) and Azure production stays untouched until cutover.
+5. **Owner decisions no longer stop the line.** Each has a default and a gate.
+
+## Decisions
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D1 | Rebuild the API inside this repo; v2 only; old code deleted. | Changes 1 and 2. |
+| D2 | Items are objects with a stable `id` (client may supply it), `name`, `state`, optional `quantity` + `unit`. | Identity and amounts for sync and for InventoryService. |
+| D3 | Sync is operation-based: small ops with an `opId`, applied once, ordered by the server; every applied op bumps the list `version` and is logged. Removal is final. | Retries are harmless; two people adding different items never conflict. |
+| D4 | Offline is an outbox: apply locally, queue in IndexedDB, replay in order; on start send the outbox, then fetch changes since the last `version`. | No client-side merge logic. |
+| D5 | Persistence: EF Core + SQLite, one file, migrations at startup. | Change 3. |
+| D6 | Live updates: server-sent events carrying only the new `version`; the client then fetches changes. | One code path for live and catch-up. |
+| D7 | A list ID is a secret link. No endpoint enumerates lists. File upload is removed. | Closes the open doors without adding accounts. |
+| D8 | `net10.0` (LTS to November 2028); Vite, current React and MUI, TypeScript, Vitest. | Supported platforms. |
+| D9 | **Hosting default:** one Linux host runs both APIs and serves the built client behind a TLS reverse proxy on one origin; SQLite files backed up nightly. Owner confirms or changes at CM-050. | Simplest thing that runs both services; SQLite needs a local disk, which Azure App Service does not give reliably. |
+| D10 | Legacy lists are imported once from an export of the `checkme` blob container, keeping list IDs. The old browser `localStorage` list is adopted by the new client on first run. | Nobody loses a list. |
+| D11 | Inventory screens live in this client, talking to InventoryService directly with its API key (stored in the browser). | One app for the household; InventoryService stays API-only. |
+| D12 | Agents commit on local branch `dev` in each repo. Pushing, merging to `main` and deploying are owner-approved steps. | A push to `main` is a production deploy today. |
+
+## Milestones
+
+Sizes: S = 0.5d, M = 1.5d. Estimates compare options; they are not commitments.
+
+| Milestone | Backlog | Track | Gate (evidence) | Effort |
+| --- | --- | --- | --- | --- |
+| M0 Foundations | CM-001..004 | API | Both repos on `dev`; `./scripts/check.sh` green in the API repo; deploy-on-push removed from the `dev` workflows | 3d |
+| M1 API v2 | CM-010..017 | API | Contract tests cover every rule in api-v2.md; two concurrent writers lose nothing; `openapi-v2.json` published | 8d |
+| M2 Legacy import | CM-020..021 | API | Sample export imports; rerun changes nothing; rehearsal on the real export | 2d |
+| M3 Client | CM-030..037 | Client | Offline add survives reload and reaches the server once; change in one browser shows in another; no critical/high advisories in runtime dependencies | 9d |
+| M4 Inventory screens | CM-040..043 | Client | Owner walks intake -> assign -> deduct -> reorder in the app against local services | 5d |
+| M5 Cutover | CM-050..052 | API | Owner confirms hosting; restore drill done; production switched; old Azure app stopped | 2.5d |
+
+The Client track can start CM-030 as soon as CM-001 is done and needs CM-016 from CM-032 on. M4 needs InventoryService M2-M4 for the matching screens.
+
+## Order across projects
+
+```
+Checkme API:     M0 -> M1 -> M2 ---------------------------> M5 cutover
+Checkme client:  CM-030/031 -> (CM-016) -> rest of M3 -> M4 -^
+Inventory:       M0 -> M1 -> M2 (INV-034 needs CM-016) -> M3 -> M4 -> M5 with cutover
+```
+
+Three agents can work at once, one per repo. The only cross-repo waits are CM-016 (contract published) and the M4 screens.
+
+## Owner gates (none blocks earlier work)
+
+| Gate | What the owner does | Default until then |
+| --- | --- | --- |
+| CM-002 | Approve pushing `dev` branches to GitHub | Work stays local on the node |
+| CM-021 | Export the `checkme` blob container and hand over the folder | Import tested on sample files only |
+| CM-050 | Confirm hosting (D9) or choose another | Everything runs locally |
+| CM-052 | Approve production cutover | Azure production keeps running the old version |
+
+## Risks
+
+- **Unknown production usage.** Nobody has checked how many lists exist or whether anyone else uses the public app. The import keeps every list; CM-021 reports the count before cutover.
+- **Open tabs at cutover** keep the old client until reloaded and will see errors. Accepted; the cutover note tells users to reload.
+- **Hosting choice changes late.** Packaging is one task (CM-051); a server database would add one provider-swap task per service.
+- **List ID as the only secret** remains, by design (D7). Rate limiting and no enumeration are the mitigations.
