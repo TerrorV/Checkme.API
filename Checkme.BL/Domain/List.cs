@@ -37,6 +37,10 @@ public sealed class List
             }
 
             _items.Add(item);
+            if (!item.Removed)
+            {
+                LiveCount++;
+            }
         }
 
         foreach (var result in appliedOps)
@@ -56,6 +60,9 @@ public sealed class List
     /// <summary>The items a client sees: removed items left out.</summary>
     public IEnumerable<Item> LiveItems => _items.Where(i => !i.Removed);
 
+    /// <summary>Number of <see cref="LiveItems"/>, kept up to date by every change.</summary>
+    public int LiveCount { get; private set; }
+
     public IReadOnlyDictionary<Guid, OpResult> AppliedOps => _appliedOps;
 
     public Item? Find(Guid itemId) => _indexById.TryGetValue(itemId, out var index) ? _items[index] : null;
@@ -64,9 +71,18 @@ public sealed class List
     {
         _indexById.Add(item.Id, _items.Count);
         _items.Add(item);
+        if (!item.Removed)
+        {
+            LiveCount++;
+        }
     }
 
-    internal void Replace(Item item) => _items[_indexById[item.Id]] = item;
+    internal void Replace(Item item)
+    {
+        var index = _indexById[item.Id];
+        LiveCount += (_items[index].Removed ? 0 : -1) + (item.Removed ? 0 : 1);
+        _items[index] = item;
+    }
 
     internal void RecordOp(OpResult result) => _appliedOps.Add(result.OpId, result);
 

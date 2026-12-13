@@ -55,6 +55,9 @@ public static class OpReasons
 
     /// <summary>Rule 6: the item does not exist or has been removed.</summary>
     public const string NotFound = "not_found";
+
+    /// <summary>Rule 10: the list already holds <see cref="ListOps.MaxLiveItems"/> live items.</summary>
+    public const string ListFull = "list_full";
 }
 
 /// <summary>

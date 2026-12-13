@@ -24,6 +24,7 @@ builder.Services.AddCheckmeSqlite(sp =>
     ?? throw new InvalidOperationException("Connection string 'Checkme' is not configured."));
 builder.Services.AddSingleton<ListEventNotifier>();
 builder.Services.Configure<EventStreamOptions>(builder.Configuration.GetSection(EventStreamOptions.Section));
+builder.Services.AddCheckmeProtection(builder.Configuration);
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
 var app = builder.Build();
@@ -34,6 +35,9 @@ await app.Services.MigrateCheckmeDatabaseAsync();
 // Unhandled exceptions and bare error status codes become RFC 7807 problem documents.
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+
+// CORS from configuration, body cap 256 KB, rate limit per client IP (api-v2.md rule 10).
+app.UseCheckmeProtection();
 
 app.MapOpenApi(); // /openapi/v2.json
 app.MapHealthChecks("/health");

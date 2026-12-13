@@ -1,12 +1,15 @@
 namespace Checkme.BL.Domain;
 
 /// <summary>
-/// Applies a batch of ops to a list following api-v2.md rules 1-8. Pure code: no I/O, the clock
+/// Applies a batch of ops to a list following api-v2.md rules 1-8 and the item limit of rule 10. Pure code: no I/O, the clock
 /// comes in as a parameter. The caller stores the result in one transaction and serialises writers
 /// per list (rule 8: arrival order at the server decides, the later op wins per field).
 /// </summary>
 public static class ListOps
 {
+    /// <summary>Rule 10: live items per list. An add that would create one more is rejected (<see cref="OpReasons.ListFull"/>).</summary>
+    public const int MaxLiveItems = 2000;
+
     /// <summary>
     /// Applies <paramref name="ops"/> to <paramref name="list"/> in order (rule 1) and mutates it.
     /// </summary>
@@ -102,6 +105,12 @@ public static class ListOps
             merged = merged with { UpdatedAt = at };
             list.Replace(merged);
             return (result, new PendingChange(kind, merged));
+        }
+
+        // Rule 10: only a new item counts against the limit; a merge (above) is still allowed on a full list.
+        if (list.LiveCount >= MaxLiveItems)
+        {
+            return (new OpResult(op.OpId, OpStatus.Rejected, op.ItemId, OpReasons.ListFull), null);
         }
 
         var item = new Item(op.ItemId, name, ItemState.Outstanding, op.Quantity, op.Unit, at);

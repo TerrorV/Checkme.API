@@ -12,6 +12,9 @@ public sealed class CheckmeApiFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Checkme", $"Data Source={_dbPath};Pooling=False");
+
+        // Every in-memory request comes from the same (missing) client IP; only ProtectionTests test the limit.
+        builder.UseSetting("RateLimiting:PermitLimit", "100000");
     }
 
     protected override void Dispose(bool disposing)

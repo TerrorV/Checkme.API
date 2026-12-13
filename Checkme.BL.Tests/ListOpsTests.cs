@@ -369,4 +369,74 @@ public sealed class ListOpsTests
         Assert.Equal(new Item(itemId, "Flour", ItemState.Outstanding, 1.25m, Unit.Kg, T1), item);
         Assert.Equal(item, Assert.Single(result.Changes).Item);
     }
+
+    // Rule 10: at most 2,000 live items per list.
+    private void FillToLimit()
+    {
+        for (var batch = 0; batch < ListOps.MaxLiveItems / OpValidator.MaxOpsPerBatch; batch++)
+        {
+            var ops = Enumerable.Range(0, OpValidator.MaxOpsPerBatch)
+                .Select(i => Op.Add(Id(), Id(), $"Item {batch * OpValidator.MaxOpsPerBatch + i}"))
+                .ToArray();
+            ListOps.Apply(_list, ops, T0);
+        }
+
+        Assert.Equal(ListOps.MaxLiveItems, _list.LiveCount);
+    }
+
+    [Fact]
+    public void Rule10_the_2001st_item_is_rejected_list_full_and_changes_nothing()
+    {
+        FillToLimit();
+        var version = _list.Version;
+        var itemId = Id();
+        var op = Op.Add(Id(), itemId, "One too many");
+
+        var result = Apply(op);
+
+        Assert.Equal(new OpResult(op.OpId, OpStatus.Rejected, itemId, OpReasons.ListFull), Assert.Single(result.Results));
+        Assert.Empty(result.Changes);
+        Assert.Equal(version, _list.Version);
+        Assert.Equal(ListOps.MaxLiveItems, _list.LiveItems.Count());
+        Assert.Null(_list.Find(itemId));
+    }
+
+    [Fact]
+    public void Rule10_a_full_list_still_merges_an_add_with_an_existing_name()
+    {
+        FillToLimit();
+
+        var result = Apply(Op.Add(Id(), Id(), "item 7", 2m, Unit.Pcs));
+
+        Assert.Equal(OpStatus.Merged, Assert.Single(result.Results).Status);
+        Assert.Equal(ListOps.MaxLiveItems, _list.LiveCount);
+    }
+
+    [Fact]
+    public void Rule10_removing_an_item_frees_a_place()
+    {
+        FillToLimit();
+        var removed = _list.LiveItems.First().Id;
+
+        var result = Apply(Op.Remove(Id(), removed), Op.Add(Id(), Id(), "Fits now"), Op.Add(Id(), Id(), "Does not fit"));
+
+        Assert.Equal(
+            [OpStatus.Applied, OpStatus.Applied, OpStatus.Rejected],
+            result.Results.Select(r => r.Status));
+        Assert.Equal(OpReasons.ListFull, result.Results[2].Reason);
+        Assert.Equal(ListOps.MaxLiveItems, _list.LiveCount);
+    }
+
+    [Fact]
+    public void Rule10_live_count_of_a_rehydrated_list_leaves_removed_items_out()
+    {
+        var items = new[]
+        {
+            new Item(Id(), "A", ItemState.Outstanding, null, null, T0),
+            new Item(Id(), "B", ItemState.Done, null, null, T0, Removed: true),
+            new Item(Id(), "C", ItemState.Done, null, null, T0),
+        };
+
+        Assert.Equal(2, new DomainList(Id(), 3, items, []).LiveCount);
+    }
 }
