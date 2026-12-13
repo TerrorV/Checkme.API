@@ -28,7 +28,7 @@ Settings come from `Checkme.API/appsettings.json`, then `appsettings.{Environmen
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `ConnectionStrings:Checkme` | `Data Source=checkme.db` | SQLite file, relative to the working directory. The process needs write access to the file **and its directory** (SQLite creates `checkme.db-journal` next to it). |
+| `ConnectionStrings:Checkme` | `Data Source=checkme.db` | SQLite file, relative to the working directory. The database runs in WAL mode (set when the database is created and stored in the file), so SQLite keeps `checkme.db-wal` and `checkme.db-shm` next to it: the process needs write access to the file **and its directory**. |
 | `ChangeLog:MaxChangesPerList` | `1000` | Changes kept per list (api-v2.md rule 9); older ones are deleted when a write adds new ones. Keep it at 1,000 or more in production. |
 | `Cors:AllowedOrigins` | none (Development: `http(s)://localhost:5173`) | Exact browser origins allowed to call the API, e.g. `Cors__AllowedOrigins__0=https://app.example`. Without any, cross-origin calls are refused. |
 | `RateLimiting:PermitLimit` | `300` | Requests per client IP per window; then `429` with `Retry-After`. `/health` is not limited. |
@@ -43,7 +43,8 @@ Fixed limits (api-v2.md rule 10): request bodies over 256 KB get `413`; a list h
 ## Operations
 
 - **Request log**: one entry per request when it completes (an event stream logs when it closes), category `Checkme.API.Requests`, with the fields `Method`, `Route` (the route template such as `/api/v2/lists/{listId:guid}/ops`, or `-` when nothing matched), `StatusCode`, `ElapsedMs` and `TraceId`. It never holds the raw path or query (list IDs grant access to a list), headers, bodies or item names. Raise `Logging:LogLevel:Checkme.API.Requests` to `Warning` to silence it.
-- **Health**: `GET /health` is `200 Healthy` when the database can be written and `503 Unhealthy` otherwise (for example a read-only file or directory, or a missing directory). The probe takes the write lock, creates a table and rolls back, so it keeps nothing. After making a read-only database file writable again, restart the app: SQLite keeps using the read-only handle it already opened.
+- **Backup**: committed writes can sit in `checkme.db-wal` until a checkpoint, so never copy `checkme.db` alone while the app runs. Copy `checkme.db`, `checkme.db-wal` and `checkme.db-shm` together with the app stopped, or take a consistent copy online with `sqlite3 checkme.db "VACUUM INTO '/backup/checkme.db'"` (or the SQLite backup API).
+- **Health**: `GET /health` is `200 Healthy` when the database can be written and `503 Unhealthy` otherwise (for example a read-only file or directory, or a missing directory). The probe takes the write lock, creates a table and rolls back, so it keeps nothing. After making a read-only database file writable again, restart the app: SQLite keeps using the read-only handle it already opened. `/health` reports what a connection can do: with connection pooling (the default) the pooled connection keeps its open file handles and `-wal`/`-shm`, so a permission change while the app runs may show neither in writes nor in `/health` until the connection is reopened (restart).
 
 ## Endpoints
 

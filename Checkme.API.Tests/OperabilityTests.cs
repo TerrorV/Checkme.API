@@ -32,7 +32,7 @@ public sealed class OperabilityTests
 
     [Theory]
     [InlineData("file")]      // the database file itself is read-only
-    [InlineData("directory")] // the file is writable but its directory is not, so no journal can be created
+    [InlineData("directory")] // the file is writable but its directory is not, so no -wal/-shm file can be created
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")] // file modes are POSIX; CI runs on Linux
     public async Task Health_is_503_when_the_database_path_is_unwritable(string what)
     {
@@ -65,6 +65,27 @@ public sealed class OperabilityTests
             using var after = await client.GetAsync("/health");
             Assert.Equal(HttpStatusCode.OK, after.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task Database_runs_in_wal_mode_so_the_wal_and_shm_files_sit_next_to_it()
+    {
+        // README (configuration reference, backup) relies on this: SQLite writes checkme.db-wal and -shm, not -journal.
+        using var host = new DirectoryHost();
+        using var client = host.CreateClient();
+        using (var create = await client.PostAsync("/api/v2/lists", content: null))
+        {
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        }
+
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={host.DatabasePath};Pooling=False");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode";
+        Assert.Equal("wal", (string?)await command.ExecuteScalarAsync());
+        Assert.True(File.Exists(host.DatabasePath + "-wal"));
+        Assert.True(File.Exists(host.DatabasePath + "-shm"));
+        Assert.False(File.Exists(host.DatabasePath + "-journal"));
     }
 
     // ---- request logging ----

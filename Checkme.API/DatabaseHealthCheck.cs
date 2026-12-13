@@ -8,7 +8,8 @@ namespace Checkme.API;
 /// Healthy when the SQLite database can be opened and written. A read such as <c>SELECT 1</c> is not enough:
 /// SQLite opens a read-only file (or a file in a read-only directory) without complaint and only fails on the
 /// first write. The probe takes the write lock (<c>BEGIN IMMEDIATE</c>), creates a table so a page is written
-/// and the rollback journal is created next to the database, then rolls back. Nothing is kept.
+/// and SQLite must be able to write its WAL files (<c>-wal</c>, <c>-shm</c>; the database is in WAL mode) next to the
+/// database, then rolls back. Nothing is kept.
 /// </summary>
 public sealed class DatabaseHealthCheck(CheckmeDbContext db) : IHealthCheck
 {
