@@ -111,7 +111,8 @@ public static class ListEndpoints
 
     /// <summary>
     /// <c>GET /lists/{listId}/changes?since={version}</c>: <c>200 { version, changes }</c> ascending,
-    /// <c>400</c> when <c>since</c> is missing or negative, <c>404</c> for an unknown list.
+    /// <c>400</c> when <c>since</c> is missing or negative, <c>404</c> for an unknown list, <c>410</c> when
+    /// <c>since</c> is older than the retained change log (the client reloads the list instead).
     /// </summary>
     internal static async Task<Results<Ok<ChangesResponse>, ProblemHttpResult, ValidationProblem>> GetChanges(
         Guid listId,
@@ -125,9 +126,21 @@ public static class ListEndpoints
         }
 
         var changes = await repository.GetChangesAsync(listId, from, cancellationToken);
-        return changes is null
-            ? ListNotFound(listId)
-            : TypedResults.Ok(new ChangesResponse(changes.Version, changes.Changes.Select(ChangeDto.From).ToList()));
+        if (changes is null)
+        {
+            return ListNotFound(listId);
+        }
+
+        if (changes.SinceTooOld)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status410Gone,
+                title: "Changes are no longer available.",
+                detail: $"since={from} is older than the retained change log of list {listId} (the oldest answerable since is "
+                    + $"{changes.OldestSince}). Reload the list with GET /api/v2/lists/{listId}.");
+        }
+
+        return TypedResults.Ok(new ChangesResponse(changes.Version, changes.Changes.Select(ChangeDto.From).ToList()));
     }
 
     /// <summary>Maps wire ops to domain ops; reports fields the domain cannot represent as missing.</summary>

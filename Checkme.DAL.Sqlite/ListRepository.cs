@@ -3,6 +3,7 @@ using Checkme.DAL.Abstract;
 using Checkme.DAL.Sqlite.Rows;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Checkme.DAL.Sqlite;
 
@@ -11,9 +12,14 @@ namespace Checkme.DAL.Sqlite;
 /// <see cref="ListWriteLocks"/> (writers to one list are serialised in this process) and runs in one
 /// <c>BEGIN IMMEDIATE</c> transaction (writers in other processes wait for SQLite's write lock).
 /// The list version is a concurrency token, so a write based on a stale read fails rather than
-/// overwriting.
+/// overwriting. A write that adds changes also deletes the list's changes older than the last
+/// <see cref="ChangeLogOptions.MaxChangesPerList"/> in the same transaction (api-v2.md rule 9).
 /// </summary>
-public sealed class ListRepository(CheckmeDbContext db, ListWriteLocks locks, TimeProvider clock) : IListRepository
+public sealed class ListRepository(
+    CheckmeDbContext db,
+    ListWriteLocks locks,
+    TimeProvider clock,
+    IOptions<ChangeLogOptions> changeLog) : IListRepository
 {
     private const int SqliteConstraint = 19;
 
@@ -95,6 +101,11 @@ public sealed class ListRepository(CheckmeDbContext db, ListWriteLocks locks, Ti
         }));
 
         await db.SaveChangesAsync(cancellationToken);
+        if (result.Changes.Count > 0)
+        {
+            await TrimChangesAsync(listId, result.Version, cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
         db.ChangeTracker.Clear();
         return result;
@@ -111,11 +122,35 @@ public sealed class ListRepository(CheckmeDbContext db, ListWriteLocks locks, Ti
             return null;
         }
 
+        // The oldest kept change decides what the log can still answer. With no change at all the list is
+        // at version 0 (every write keeps at least its latest change), so every since is answerable.
+        var oldest = await db.Changes.AsNoTracking()
+            .Where(c => c.ListId == listId)
+            .MinAsync(c => (int?)c.Version, cancellationToken);
+        var oldestSince = oldest is { } o ? o - 1 : version.Value;
+        if (since < oldestSince)
+        {
+            return new ChangesSince(version.Value, [], oldestSince, SinceTooOld: true);
+        }
+
         var rows = await db.Changes.AsNoTracking()
             .Where(c => c.ListId == listId && c.Version > since)
             .OrderBy(c => c.Version)
             .ToListAsync(cancellationToken);
-        return new ChangesSince(version.Value, rows.Select(r => ToChange(listId, r)).ToList());
+        return new ChangesSince(version.Value, rows.Select(r => ToChange(listId, r)).ToList(), oldestSince, SinceTooOld: false);
+    }
+
+    /// <summary>Deletes the list's changes older than the last <see cref="ChangeLogOptions.MaxChangesPerList"/>.</summary>
+    private async Task TrimChangesAsync(Guid listId, int version, CancellationToken cancellationToken)
+    {
+        // Keep versions keepFrom..version; versions start at 1, so nothing is due before the log is full.
+        var keepFrom = version - changeLog.Value.MaxChangesPerList + 1;
+        if (keepFrom > 1)
+        {
+            await db.Changes
+                .Where(c => c.ListId == listId && c.Version < keepFrom)
+                .ExecuteDeleteAsync(cancellationToken);
+        }
     }
 
     /// <summary>Writes the domain list's items back: changed rows are updated, new items appended.</summary>

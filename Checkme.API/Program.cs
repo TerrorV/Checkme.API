@@ -22,6 +22,8 @@ builder.Services.AddOpenApi("v2");
 builder.Services.AddCheckmeSqlite(sp =>
     sp.GetRequiredService<IConfiguration>().GetConnectionString("Checkme")
     ?? throw new InvalidOperationException("Connection string 'Checkme' is not configured."));
+// api-v2.md rule 9: the change log keeps the last ChangeLog:MaxChangesPerList changes per list (default 1,000).
+builder.Services.Configure<ChangeLogOptions>(builder.Configuration.GetSection(ChangeLogOptions.Section));
 builder.Services.AddSingleton<ListEventNotifier>();
 builder.Services.Configure<EventStreamOptions>(builder.Configuration.GetSection(EventStreamOptions.Section));
 builder.Services.AddCheckmeProtection(builder.Configuration);

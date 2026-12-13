@@ -7,7 +7,7 @@ namespace Checkme.API.Tests;
 
 /// <summary>
 /// The list endpoints against the in-memory host: every status code of the api-v2.md endpoint table
-/// for create list, get list, post ops and get changes (410 for a trimmed log comes with CM-015).
+/// for create list, get list, post ops and get changes (410 for a trimmed log: ChangeLogRetentionTests).
 /// </summary>
 public sealed class ListEndpointsTests(CheckmeApiFactory factory) : IClassFixture<CheckmeApiFactory>
 {

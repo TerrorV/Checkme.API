@@ -26,6 +26,8 @@ Pending migrations are applied at startup.
 
 Protection (api-v2.md rule 10): browser origins allowed by CORS come from `Cors:AllowedOrigins` (none by default, so cross-origin calls are refused; Development allows `http(s)://localhost:5173`; e.g. `Cors__AllowedOrigins__0=https://app.example`). Each client IP may make `RateLimiting:PermitLimit` requests (default 300) per `RateLimiting:Window` (default `00:01:00`), then gets `429` with `Retry-After`; `/health` is not limited. Request bodies over 256 KB get `413`; a list holds at most 2,000 live items (a further `add` is `rejected` with reason `list_full`).
 
+Change log (api-v2.md rule 9): each list keeps its last `ChangeLog:MaxChangesPerList` changes (default 1,000; keep it at 1,000 or more in production); older ones are deleted when a write adds new ones. `GET .../changes?since=N` with `N` older than the oldest kept change gets `410`, and the client reloads the list.
+
 - `POST /api/v2/lists`, `GET /api/v2/lists/{listId}`, `POST /api/v2/lists/{listId}/ops`, `GET /api/v2/lists/{listId}/changes?since=N` - see [docs/api-v2.md](docs/api-v2.md). Errors are RFC 7807 problem documents; malformed input is `400` with an `errors` map.
 - `GET /health` - `200` when the database is reachable, `503` otherwise.
 - `GET /openapi/v2.json` - OpenAPI document.

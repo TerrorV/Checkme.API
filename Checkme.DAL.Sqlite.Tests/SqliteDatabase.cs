@@ -8,7 +8,8 @@ namespace Checkme.DAL.Sqlite.Tests;
 /// A throw-away SQLite file with the real service registration and migrations applied.
 /// Each <see cref="CreateScope"/> is one request: its own context and repository.
 /// </summary>
-public sealed class SqliteDatabase : IAsyncLifetime
+/// <param name="configure">Extra registrations after the real ones, e.g. options overrides.</param>
+public sealed class SqliteDatabase(Action<IServiceCollection>? configure = null) : IAsyncLifetime
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"checkme-dal-test-{Guid.NewGuid():N}.db");
     private ServiceProvider? _services;
@@ -19,6 +20,7 @@ public sealed class SqliteDatabase : IAsyncLifetime
     {
         var services = new ServiceCollection();
         services.AddCheckmeSqlite(_ => $"Data Source={_path}");
+        configure?.Invoke(services);
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         await _services.MigrateCheckmeDatabaseAsync();
     }

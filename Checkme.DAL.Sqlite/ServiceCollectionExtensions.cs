@@ -10,7 +10,9 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// Registers <see cref="CheckmeDbContext"/> on SQLite and the <see cref="IListRepository"/> on top of it.
     /// The connection string is resolved when the context is first created, so configuration overrides
-    /// applied after registration (for example in tests) take effect.
+    /// applied after registration (for example in tests) take effect. Change-log retention comes from
+    /// <see cref="ChangeLogOptions"/> (default 1,000 changes per list); bind it with
+    /// <c>services.Configure&lt;ChangeLogOptions&gt;(...)</c>.
     /// </summary>
     public static IServiceCollection AddCheckmeSqlite(
         this IServiceCollection services,
@@ -18,6 +20,8 @@ public static class ServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(connectionString);
         services.AddDbContext<CheckmeDbContext>((sp, options) => options.UseSqlite(connectionString(sp)));
+        services.AddOptions<ChangeLogOptions>()
+            .Validate(o => o.MaxChangesPerList >= 1, "ChangeLog:MaxChangesPerList must be 1 or more.");
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<ListWriteLocks>();
         services.TryAddScoped<IListRepository, ListRepository>();
