@@ -10,9 +10,9 @@ Requires the .NET 10 SDK. Persistence is a single SQLite file.
 | --- | --- |
 | `Checkme.API` | ASP.NET Core minimal hosting: endpoints, problem details, OpenAPI, `/health` |
 | `Checkme.BL`, `Checkme.BL.Abstract` | Domain logic and its types (pure code, no I/O) |
-| `Checkme.DAL.Abstract` | Persistence interfaces |
-| `Checkme.DAL.Sqlite` | EF Core + SQLite implementation |
-| `Checkme.BL.Tests`, `Checkme.API.Tests` | xUnit tests (domain; in-memory API host) |
+| `Checkme.DAL.Abstract` | Persistence interfaces (`IListRepository`) |
+| `Checkme.DAL.Sqlite` | EF Core + SQLite implementation: tables `lists`, `items`, `changes`, `applied_ops`; migrations in `Migrations/` |
+| `Checkme.BL.Tests`, `Checkme.DAL.Sqlite.Tests`, `Checkme.API.Tests` | xUnit tests (domain; repository on a temp SQLite file; in-memory API host) |
 
 ## Run
 
@@ -22,9 +22,19 @@ dotnet run --project Checkme.API
 
 Listens on http://localhost:5080 (see `Checkme.API/Properties/launchSettings.json`).
 The database location comes from `ConnectionStrings:Checkme` (default `Data Source=checkme.db`, relative to the working directory); override it with the environment variable `ConnectionStrings__Checkme`.
+Pending migrations are applied at startup.
 
 - `GET /health` - `200` when the database is reachable, `503` otherwise.
 - `GET /openapi/v2.json` - OpenAPI document.
+
+## Schema changes
+
+Change the model in `Checkme.DAL.Sqlite/CheckmeDbContext.cs`, then add a migration (the `dotnet-ef` tool is pinned in `dotnet-tools.json`):
+
+```bash
+dotnet tool restore
+dotnet dotnet-ef migrations add <Name> --project Checkme.DAL.Sqlite --output-dir Migrations
+```
 
 ## Test
 

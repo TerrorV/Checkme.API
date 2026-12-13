@@ -12,6 +12,9 @@ builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
 var app = builder.Build();
 
+// D5: the schema is created or upgraded before the first request.
+await app.Services.MigrateCheckmeDatabaseAsync();
+
 // Unhandled exceptions and bare error status codes become RFC 7807 problem documents.
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -19,7 +22,7 @@ app.UseStatusCodePages();
 app.MapOpenApi(); // /openapi/v2.json
 app.MapHealthChecks("/health");
 
-app.Run();
+await app.RunAsync();
 
 // Exposes the entry point to WebApplicationFactory in Checkme.API.Tests.
 public partial class Program;

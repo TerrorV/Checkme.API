@@ -7,7 +7,7 @@ namespace Checkme.API;
 /// <summary>
 /// Healthy when the SQLite database can be opened and queried. Runs a real query
 /// instead of <c>CanConnectAsync</c>, which for SQLite only reports whether the file
-/// exists yet (it is created on first open; migrations arrive with CM-011).
+/// exists yet (it is created on first open).
 /// </summary>
 public sealed class DatabaseHealthCheck(CheckmeDbContext db) : IHealthCheck
 {

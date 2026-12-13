@@ -1,0 +1,51 @@
+using Checkme.DAL.Abstract;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Checkme.DAL.Sqlite.Tests;
+
+/// <summary>
+/// A throw-away SQLite file with the real service registration and migrations applied.
+/// Each <see cref="CreateScope"/> is one request: its own context and repository.
+/// </summary>
+public sealed class SqliteDatabase : IAsyncLifetime
+{
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"checkme-dal-test-{Guid.NewGuid():N}.db");
+    private ServiceProvider? _services;
+
+    public IServiceProvider Services => _services ?? throw new InvalidOperationException("Not initialised.");
+
+    public async Task InitializeAsync()
+    {
+        var services = new ServiceCollection();
+        services.AddCheckmeSqlite(_ => $"Data Source={_path}");
+        _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await _services.MigrateCheckmeDatabaseAsync();
+    }
+
+    public AsyncServiceScope CreateScope() => Services.CreateAsyncScope();
+
+    /// <summary>Runs <paramref name="action"/> with a repository of its own scope.</summary>
+    public async Task<T> WithRepository<T>(Func<IListRepository, Task<T>> action)
+    {
+        await using var scope = CreateScope();
+        return await action(scope.ServiceProvider.GetRequiredService<IListRepository>());
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_services is not null)
+        {
+            await _services.DisposeAsync();
+        }
+
+        SqliteConnection.ClearAllPools();
+        foreach (var file in new[] { _path, _path + "-journal", _path + "-wal", _path + "-shm" })
+        {
+            if (File.Exists(file))
+            {
+                File.Delete(file);
+            }
+        }
+    }
+}

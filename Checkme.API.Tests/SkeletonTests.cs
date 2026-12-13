@@ -1,4 +1,7 @@
 using System.Net;
+using Checkme.DAL.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Checkme.API.Tests;
 
@@ -35,5 +38,20 @@ public sealed class SkeletonTests(CheckmeApiFactory factory) : IClassFixture<Che
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("\"openapi\"", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Migrations_are_applied_at_startup()
+    {
+        using var client = factory.CreateClient();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CheckmeDbContext>();
+
+        Assert.NotEmpty(await db.Database.GetAppliedMigrationsAsync());
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        var tables = await db.Database
+            .SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_master WHERE type = 'table'")
+            .ToListAsync();
+        Assert.Superset(new HashSet<string> { "lists", "items", "changes", "applied_ops" }, tables.ToHashSet());
     }
 }
