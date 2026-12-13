@@ -22,6 +22,8 @@ builder.Services.AddOpenApi("v2");
 builder.Services.AddCheckmeSqlite(sp =>
     sp.GetRequiredService<IConfiguration>().GetConnectionString("Checkme")
     ?? throw new InvalidOperationException("Connection string 'Checkme' is not configured."));
+builder.Services.AddSingleton<ListEventNotifier>();
+builder.Services.Configure<EventStreamOptions>(builder.Configuration.GetSection(EventStreamOptions.Section));
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
 var app = builder.Build();

@@ -5,7 +5,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Checkme.API;
 
 /// <summary>
-/// The list endpoints of api-v2.md under <c>/api/v2</c>: create list, get list, post ops, get changes.
+/// The list endpoints of api-v2.md under <c>/api/v2</c>: create list, get list, post ops, get changes,
+/// and the event stream (<see cref="ListEventsEndpoint"/>).
 /// Every error is an RFC 7807 problem document. A list id that is not a GUID does not match a route
 /// and gets the same <c>404</c> as an unknown list.
 /// </summary>
@@ -19,6 +20,7 @@ public static class ListEndpoints
         lists.MapGet("/{listId:guid}", GetList).WithName("GetList");
         lists.MapPost("/{listId:guid}/ops", PostOps).WithName("PostOps");
         lists.MapGet("/{listId:guid}/changes", GetChanges).WithName("GetChanges");
+        lists.MapListEvents();
         return app;
     }
 
@@ -58,11 +60,13 @@ public static class ListEndpoints
     /// <summary>
     /// <c>POST /lists/{listId}/ops</c>: <c>200 { version, results }</c>, <c>400</c> for a malformed batch,
     /// <c>404</c> for an unknown list. A malformed batch is reported before the list is looked up.
+    /// A batch that changed the list tells the event-stream subscribers its new version after it is stored.
     /// </summary>
     internal static async Task<Results<Ok<OpsResponse>, ProblemHttpResult, ValidationProblem>> PostOps(
         Guid listId,
         OpsRequest? body,
         IListRepository repository,
+        ListEventNotifier notifier,
         CancellationToken cancellationToken)
     {
         if (body?.Ops is null)
@@ -92,9 +96,17 @@ public static class ListEndpoints
             return Invalid("ops", ex.Message);
         }
 
-        return result is null
-            ? ListNotFound(listId)
-            : TypedResults.Ok(new OpsResponse(result.Version, result.Results.Select(OpResultDto.From).ToList()));
+        if (result is null)
+        {
+            return ListNotFound(listId);
+        }
+
+        if (result.Changes.Count > 0)
+        {
+            notifier.Publish(listId, result.Version); // never throws or blocks
+        }
+
+        return TypedResults.Ok(new OpsResponse(result.Version, result.Results.Select(OpResultDto.From).ToList()));
     }
 
     /// <summary>
