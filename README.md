@@ -24,6 +24,7 @@ Listens on http://localhost:5080 (see `Checkme.API/Properties/launchSettings.jso
 The database location comes from `ConnectionStrings:Checkme` (default `Data Source=checkme.db`, relative to the working directory); override it with the environment variable `ConnectionStrings__Checkme`.
 Pending migrations are applied at startup.
 
+- `POST /api/v2/lists`, `GET /api/v2/lists/{listId}`, `POST /api/v2/lists/{listId}/ops`, `GET /api/v2/lists/{listId}/changes?since=N` - see [docs/api-v2.md](docs/api-v2.md). Errors are RFC 7807 problem documents; malformed input is `400` with an `errors` map.
 - `GET /health` - `200` when the database is reachable, `503` otherwise.
 - `GET /openapi/v2.json` - OpenAPI document.
 

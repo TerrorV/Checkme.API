@@ -1,9 +1,23 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Checkme.API;
 using Checkme.DAL.Sqlite;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddProblemDetails();
+
+// api-v2.md: JSON, camelCase, enums as camelCase strings ("setState", "pcs"); absent optional fields are omitted.
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+    options.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
+});
+
+// A body or query value that cannot be bound is a 400 problem document in every environment,
+// not an exception (which the Development exception page would turn into an HTML page).
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 builder.Services.AddOpenApi("v2");
 builder.Services.AddCheckmeSqlite(sp =>
     sp.GetRequiredService<IConfiguration>().GetConnectionString("Checkme")
@@ -21,6 +35,7 @@ app.UseStatusCodePages();
 
 app.MapOpenApi(); // /openapi/v2.json
 app.MapHealthChecks("/health");
+app.MapListEndpoints();
 
 await app.RunAsync();
 
