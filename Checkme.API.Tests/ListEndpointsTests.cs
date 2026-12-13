@@ -191,6 +191,7 @@ public sealed class ListEndpointsTests(CheckmeApiFactory factory) : IClassFixtur
         Batch(AddJson("Milk", ",\"quantity\":0")),
         Batch(AddJson("Milk", ",\"quantity\":1.0001")),
         Batch(AddJson("Milk", ",\"quantity\":1,\"unit\":\"bucket\"")),
+        Batch(AddJson("Milk", ",\"quantity\":\"2\"")), // numbers are JSON numbers (openapi-v2.json)
         Batch("{\"opId\":\"" + Guid.NewGuid() + "\",\"type\":\"setState\",\"itemId\":\"" + Guid.NewGuid() + "\"}"),
         Batch("{\"opId\":\"" + Guid.NewGuid() + "\",\"type\":\"setState\",\"itemId\":\"" + Guid.NewGuid() + "\",\"state\":\"lost\"}"),
         Batch(AddJson("Milk"), AddJson("")),

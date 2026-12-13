@@ -30,7 +30,7 @@ Change log (api-v2.md rule 9): each list keeps its last `ChangeLog:MaxChangesPer
 
 - `POST /api/v2/lists`, `GET /api/v2/lists/{listId}`, `POST /api/v2/lists/{listId}/ops`, `GET /api/v2/lists/{listId}/changes?since=N` - see [docs/api-v2.md](docs/api-v2.md). Errors are RFC 7807 problem documents; malformed input is `400` with an `errors` map.
 - `GET /health` - `200` when the database is reachable, `503` otherwise.
-- `GET /openapi/v2.json` - OpenAPI document.
+- `GET /openapi/v2.json` - OpenAPI document, committed as `docs/openapi-v2.json` (a test fails when they differ; regenerate with `CHECKME_UPDATE_OPENAPI=1 dotnet test --filter OpenApiDocumentTests`).
 
 ## Schema changes
 

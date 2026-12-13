@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Checkme.BL.Domain;
 using Checkme.DAL.Abstract;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -16,10 +17,16 @@ public static class ListEndpoints
     {
         var lists = app.MapGroup("/api/v2/lists").WithTags("Lists");
 
-        lists.MapPost("/", CreateList).WithName("CreateList");
-        lists.MapGet("/{listId:guid}", GetList).WithName("GetList");
-        lists.MapPost("/{listId:guid}/ops", PostOps).WithName("PostOps");
-        lists.MapGet("/{listId:guid}/changes", GetChanges).WithName("GetChanges");
+        // Results<...> does not describe its problem statuses; ProducesProblem lists them in openapi-v2.json.
+        lists.MapPost("/", CreateList).WithName("CreateList")
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        lists.MapGet("/{listId:guid}", GetList).WithName("GetList")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        lists.MapPost("/{listId:guid}/ops", PostOps).WithName("PostOps")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        lists.MapGet("/{listId:guid}/changes", GetChanges).WithName("GetChanges")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status410Gone);
         lists.MapListEvents();
         return app;
     }
@@ -116,7 +123,7 @@ public static class ListEndpoints
     /// </summary>
     internal static async Task<Results<Ok<ChangesResponse>, ProblemHttpResult, ValidationProblem>> GetChanges(
         Guid listId,
-        int? since,
+        [Required] int? since, // only marks it required in openapi-v2.json; checked below
         IListRepository repository,
         CancellationToken cancellationToken)
     {

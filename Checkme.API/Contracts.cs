@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Checkme.BL.Domain;
 
 namespace Checkme.API;
@@ -9,16 +10,17 @@ namespace Checkme.API;
 public sealed record CreateListRequest(Guid? Id);
 
 /// <summary><c>POST /lists/{listId}/ops</c> body.</summary>
-public sealed record OpsRequest(IReadOnlyList<OpDto?>? Ops);
+public sealed record OpsRequest([property: Required, Length(1, 100)] IReadOnlyList<OpDto?>? Ops);
 
 /// <summary>
 /// One op as received. Every field is nullable so a missing field is reported as a 400 instead of
-/// silently defaulting; <see cref="ListEndpoints"/> maps it to <see cref="Op"/>.
+/// silently defaulting; <see cref="ListEndpoints"/> maps it to <see cref="Op"/>. The attributes only describe the
+/// fields in openapi-v2.json; <see cref="OpValidator"/> checks them.
 /// </summary>
 public sealed record OpDto(
-    Guid? OpId,
-    OpType? Type,
-    Guid? ItemId,
+    [property: Required] Guid? OpId,
+    [property: Required] OpType? Type,
+    [property: Required] Guid? ItemId,
     string? Name,
     ItemState? State,
     decimal? Quantity,

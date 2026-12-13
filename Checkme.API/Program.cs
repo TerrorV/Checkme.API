@@ -12,13 +12,15 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
     options.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+    // Numbers are JSON numbers: "5" is not accepted for 5 (the web default would), so openapi-v2.json types them as numbers.
+    options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
 });
 
 // A body or query value that cannot be bound is a 400 problem document in every environment,
 // not an exception (which the Development exception page would turn into an HTML page).
 builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
-builder.Services.AddOpenApi("v2");
+builder.Services.AddCheckmeOpenApi(); // /openapi/v2.json, committed as docs/openapi-v2.json
 builder.Services.AddCheckmeSqlite(sp =>
     sp.GetRequiredService<IConfiguration>().GetConnectionString("Checkme")
     ?? throw new InvalidOperationException("Connection string 'Checkme' is not configured."));
