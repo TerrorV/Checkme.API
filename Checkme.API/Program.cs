@@ -1,26 +1,25 @@
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
+using Checkme.API;
+using Checkme.DAL.Sqlite;
 
-namespace Checkme.API
-{
-    public class Program
-    {
-        public static void Main(string[] args)
-        {
-            CreateHostBuilder(args).Build().Run();
-        }
+var builder = WebApplication.CreateBuilder(args);
 
-        public static IHostBuilder CreateHostBuilder(string[] args) =>
-            Host.CreateDefaultBuilder(args)
-                .ConfigureWebHostDefaults(webBuilder =>
-                {
-                    webBuilder.UseStartup<Startup>();
-                });
-    }
-}
+builder.Services.AddProblemDetails();
+builder.Services.AddOpenApi("v2");
+builder.Services.AddCheckmeSqlite(sp =>
+    sp.GetRequiredService<IConfiguration>().GetConnectionString("Checkme")
+    ?? throw new InvalidOperationException("Connection string 'Checkme' is not configured."));
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
+
+var app = builder.Build();
+
+// Unhandled exceptions and bare error status codes become RFC 7807 problem documents.
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
+app.MapOpenApi(); // /openapi/v2.json
+app.MapHealthChecks("/health");
+
+app.Run();
+
+// Exposes the entry point to WebApplicationFactory in Checkme.API.Tests.
+public partial class Program;
