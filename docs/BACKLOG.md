@@ -7,7 +7,7 @@ Order: first unticked task in your track whose Dep are ticked. IDs are stable. R
 
 ## E0 Foundations (M0) - API track
 - [x] CM-001 (S) In both repos create local branch `dev`; commit AGENTS.md (both) and docs/ (API repo). AC: `git status` clean in both; `main` unchanged; nothing pushed.
-- [ ] CM-002 (S) Push `dev` of both repos to origin. **Owner approval required.** AC: origin/dev equals local dev in both. Dep: CM-001.
+- [x] CM-002 (S) Push `dev` of both repos to origin. **Owner approval required.** AC: origin/dev equals local dev in both. Dep: CM-001.
 - [x] CM-003 (S) On `dev`, replace the deploy workflows in both repos (`main_checkme-app-api.yml`; `azure.yml` and the static-web-apps workflow) with one CI workflow each that runs `scripts/check.sh` on push and pull request and deploys nothing. AC: no workflow on `dev` references Azure or a publish profile. Dep: CM-001.
 - [ ] CM-004 (M) New API skeleton on net10.0, keeping the solution layout: Checkme.API (minimal hosting, problem details, OpenAPI), Checkme.BL(.Abstract), Checkme.DAL.Abstract, new Checkme.DAL.Sqlite, Checkme.BL.Tests plus new Checkme.API.Tests. Delete all v1 controllers, ListService, ResourceService, Checkme.DAL.Azure, WeatherForecast and Class1 files. Add `scripts/check.sh` (restore, build, test; non-zero on failure) and README.md (run, test). AC: check.sh green on the node with one real test; `GET /health` returns 200. Dep: CM-001.
 

@@ -4,7 +4,7 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 **Relaying an answer:** quote the owner verbatim under the question, set Status to ANSWERED with the date, commit on `dev`. The lead role then updates PLAN/BACKLOG.
 
 ## Q-01 Push `dev` branches to GitHub (INV-002, CM-002)
-- Status: OPEN
+- Status: ANSWERED 2026-12-13. Owner: "yes they can push the dev"
 - Question: may the agents push `dev` of InventoryService, Checkme.API and Check-me to origin? Pushing `dev` does not deploy; only `main` does.
 - Working assumption: everything stays local on the node.
 
