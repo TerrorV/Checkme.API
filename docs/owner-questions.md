@@ -13,8 +13,8 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Question: export the container to a folder on the node outside any repo, so the import can be rehearsed on real data.
 - Working assumption: the import is tested on sample files only.
 
-## Q-03 Hosting (CM-050, INV-061; Checkme PLAN D9)
-- Status: PARTLY ANSWERED 2026-12-13. Owner: "if its the azure deploy for check me then yeah confirmed". The default (D9) was not Azure, so the owner's intent is read as: stay on Azure. Open: which Azure shape (see options below).
+## Q-03 Hosting (CM-050, CM-053, INV-061; Checkme PLAN D9)
+- Status: ANSWERED for now 2026-12-14: "if testing id have this whole thing local for the timebeing". Everything runs locally (CM-051); production hosting deferred to CM-053. Earlier, PARTLY ANSWERED 2026-12-13. Owner: "if its the azure deploy for check me then yeah confirmed". The default (D9) was not Azure, so the owner's intent is read as: stay on Azure. Open: which Azure shape (see options below).
 - Options on Azure: (a) one small Linux VM on Azure running D9 as written (SQLite on local disk, reverse proxy, both APIs, one origin); (b) App Service for each API with a managed database (Azure SQL or PostgreSQL Flexible) instead of SQLite, client on Static Web Apps; (c) App Service with SQLite on its /home share (cheap, but SQLite on a network share risks corruption).
 - Question: confirm one Linux host running both APIs and the client behind a TLS reverse proxy on one origin, or choose another; name the host and domain.
 - Working assumption: everything runs locally.
