@@ -12,7 +12,8 @@ Requires the .NET 10 SDK. Persistence is a single SQLite file.
 | `Checkme.BL`, `Checkme.BL.Abstract` | Domain logic and its types (pure code, no I/O) |
 | `Checkme.DAL.Abstract` | Persistence interfaces (`IListRepository`) |
 | `Checkme.DAL.Sqlite` | EF Core + SQLite implementation: tables `lists`, `items`, `changes`, `applied_ops`; migrations in `Migrations/` |
-| `Checkme.BL.Tests`, `Checkme.DAL.Sqlite.Tests`, `Checkme.API.Tests` | xUnit tests (domain; repository on a temp SQLite file; in-memory API host) |
+| `Checkme.Gateway` | Local stack origin (YARP): serves the built client, forwards `/api/v2`, `/health`, `/openapi` to Checkme.API and `/inventory` to InventoryService |
+| `Checkme.BL.Tests`, `Checkme.DAL.Sqlite.Tests`, `Checkme.API.Tests`, `Checkme.Gateway.Tests` | xUnit tests (domain; repository on a temp SQLite file; in-memory API host; gateway against loopback upstreams) |
 
 ## Run
 
@@ -33,6 +34,7 @@ Settings come from `Checkme.API/appsettings.json`, then `appsettings.{Environmen
 | `Cors:AllowedOrigins` | none (Development: `http(s)://localhost:5173`) | Exact browser origins allowed to call the API, e.g. `Cors__AllowedOrigins__0=https://app.example`. Without any, cross-origin calls are refused. |
 | `RateLimiting:PermitLimit` | `300` | Requests per client IP per window; then `429` with `Retry-After`. `/health` is not limited. |
 | `RateLimiting:Window` | `00:01:00` | Length of the rate-limit window. |
+| `ForwardedHeaders:Enabled` | `false` | Honour `X-Forwarded-For`/`X-Forwarded-Proto` from a loopback peer (one hop), so the rate limit counts per client behind a reverse proxy on the same host. Set by the local stack. |
 | `Events:HeartbeatInterval` | `00:00:25` | Time between heartbeat comments on `GET .../events`. |
 | `Logging:LogLevel:*` | `Information`; `Microsoft.AspNetCore` and `Microsoft.EntityFrameworkCore` `Warning` | Standard .NET log levels per category. |
 | `Logging:Console:FormatterName` | `json` (Development: `simple`) | Console log format: one JSON object per line, UTC timestamps. |
@@ -45,6 +47,12 @@ Fixed limits (api-v2.md rule 10): request bodies over 256 KB get `413`; a list h
 - **Request log**: one entry per request when it completes (an event stream logs when it closes), category `Checkme.API.Requests`, with the fields `Method`, `Route` (the route template such as `/api/v2/lists/{listId:guid}/ops`, or `-` when nothing matched), `StatusCode`, `ElapsedMs` and `TraceId`. It never holds the raw path or query (list IDs grant access to a list), headers, bodies or item names. Raise `Logging:LogLevel:Checkme.API.Requests` to `Warning` to silence it.
 - **Backup**: committed writes can sit in `checkme.db-wal` until a checkpoint, so never copy `checkme.db` alone while the app runs. Copy `checkme.db`, `checkme.db-wal` and `checkme.db-shm` together with the app stopped, or take a consistent copy online with `sqlite3 checkme.db "VACUUM INTO '/backup/checkme.db'"` (or the SQLite backup API).
 - **Health**: `GET /health` is `200 Healthy` when the database can be written and `503 Unhealthy` otherwise (for example a read-only file or directory, or a missing directory). The probe takes the write lock, creates a table and rolls back, so it keeps nothing. After making a read-only database file writable again, restart the app: SQLite keeps using the read-only handle it already opened. `/health` reports what a connection can do: with connection pooling (the default) the pooled connection keeps its open file handles and `-wal`/`-shm`, so a permission change while the app runs may show neither in writes nor in `/health` until the connection is reopened (restart).
+
+## Local stack
+
+`scripts/stack.sh` builds and runs Checkme.API, InventoryService and the built Check-me client on one origin on the
+Engineering node (`Checkme.Gateway`, http://openclaw-engineering:8480), with online SQLite backups and a restore
+procedure. Runbook: [docs/local-stack.md](docs/local-stack.md).
 
 ## Endpoints
 

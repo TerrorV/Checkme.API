@@ -36,6 +36,9 @@ var app = builder.Build();
 // D5: the schema is created or upgraded before the first request.
 await app.Services.MigrateCheckmeDatabaseAsync();
 
+// Behind the local stack's gateway (CM-051): the client IP from X-Forwarded-For, trusted from loopback only.
+app.UseCheckmeForwardedHeaders(app.Configuration);
+
 // One structured log entry per request, without list IDs or contents (RequestLogging.cs).
 app.UseCheckmeRequestLogging();
 
