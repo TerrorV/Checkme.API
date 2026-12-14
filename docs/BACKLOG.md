@@ -39,7 +39,7 @@ Order: first unticked task in your track whose Dep are ticked. IDs are stable. R
 - [x] CM-040 (M) Inventory section shell: settings screen for the InventoryService URL and API key (kept in the browser only); typed client generated from InventoryService's swagger; "Put away" screen listing pending intake with suggested item, quantity, unit picker and location picker; assign and dismiss. AC: component tests with a fake client. Dep: CM-031, INV-033 (Inventory backlog).
 - [x] CM-041 (M) Stock screen: search items, show amount with unit and locations, record a movement (quantity, unit from `allowedUnits`, reason), show an item's history. AC: component tests incl. the 422 unit error shown to the user. Dep: CM-040, INV-025.
 - [x] CM-042 (M) Deductions: list proposed consumption, edit lines (quantity, unit), confirm or reject, show shortfalls from a 409; pick a recipe and servings to create a proposal. AC: component tests. Dep: CM-040, INV-042.
-- [r] CM-043 (S) Reorder suggestions: list, accept (item appears on the shopping list), dismiss; edit an item's threshold and mode. AC: component tests. Dep: CM-040, INV-052.
+- [x] CM-043 (S) Reorder suggestions: list, accept (item appears on the shopping list), dismiss; edit an item's threshold and mode. AC: component tests. Dep: CM-040, INV-052.
 
 ## E5 Cutover (M5) - API track
 - [x] CM-050 (S) Hosting gate. DECIDED (owner 2026-12-14): no production deploy for now; the whole platform (Checkme.API, InventoryService, Check-me client) runs locally on the Engineering node for testing. Production hosting is deferred to CM-053. Recorded in PLAN.md D9.
