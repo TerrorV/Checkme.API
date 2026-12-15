@@ -2,15 +2,28 @@ name: CI
 
 # Builds and tests only. Deploys nothing.
 on:
+  # Owner 2026-12-15 (Actions minutes over the monthly limit): run only on pushes to dev that change code.
+  # Agents no longer push after every commit; the autopilot pushes dev in batches (tools/push-dev.sh, every 6 h).
+  # Docs/backlog-only commits (reviews, board moves) skip CI. Scheduled runs are not possible here:
+  # GitHub runs cron only from the default branch, and main/master is not touched.
   push:
-  pull_request:
+    branches: [dev]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

@@ -7,7 +7,7 @@
 - Before committing: `./scripts/check.sh` in the repo you changed must exit 0. If a tool is missing, stop and report the exact error; do not tick the task.
 - Commit on the local branch `dev` with a Conventional Commit subject carrying the task ID, e.g. `feat(CM-012): add ops endpoint`. Set the task to `[r]` (review) in Checkme.API/docs/BACKLOG.md; only the verifier sets `[x]`. If blocked, set `[!]` with `BLOCKED: <reason>` and stop.
 - docs/api-v2.md is the contract. Change it only in a task that says so, and in the same commit as the code.
-- **A push to `main` of either repo deploys to production today.** After each commit, push `dev` to origin (owner approved 2026-12-13; CI only, no deploy). Never push any other branch, merge to main, deploy, or touch the production Azure app or storage without the owner's approval for that action.
+- **A push to `main` of either repo deploys to production today.** Commit on `dev`; do not push. The hub's `tools/push-dev.sh` batch-pushes `dev` a few times a day (owner 2026-12-15: CI minutes; `dev` CI deploys nothing). Never push any other branch, merge to main, deploy, or touch the production Azure app or storage without the owner's approval for that action.
 - Never call the production endpoint `GET /api/v1/Lists`; it returns other people's lists.
 - Never commit secrets, database files, exported production data, or build output. Preserve unrelated working-tree changes.
 - If no task is unblocked, say so in one line and stop.
