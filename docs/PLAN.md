@@ -48,6 +48,9 @@ Out of scope: accounts and login, native apps, file attachments.
 | D10 | **Revised 2026-12-13 (owner):** no legacy import. The owner treats the `checkme` blob data as invalid, so v2 starts with an empty database; CM-020, CM-021 and CM-036 are dropped. | Owner: "assume the blob is filled with invalid data". |
 | D11 | Inventory screens live in this client, talking to InventoryService directly with its API key (stored in the browser). | One app for the household; InventoryService stays API-only. |
 | D12 | Agents commit on local branch `dev` in each repo. Pushing, merging to `main` and deploying are owner-approved steps. | A push to `main` is a production deploy today. |
+| D13 | **Scan to check off (owner 2026-12-18).** An item may carry a `barcode`. The client scans with the camera and ticks the matching outstanding item; an unknown code is linked once by the user and remembered. Checkme itself never calls a product database; lookups go through InventoryService when it is configured. | The checklist stays usable alone; the second scan of a product needs no typing. |
+| D14 | **Photo recognition (owner 2026-12-18)** of a single item, a receipt or a cart is offered when InventoryService has an engine configured. It only proposes ticks and additions; the user confirms. Photos are not stored. | A cart photo misses hidden items; a wrong automatic tick is worse than one extra tap. |
+| D15 | **White label (owner 2026-12-18).** Branding is a build-time brand file in the client (name, icons, colours, language, feature switches) plus a configured product name in each API. One deployment per brand; no shared instances and no accounts until CM-073 says otherwise. | Smallest model that lets the apps ship under another name without forking the code. |
 
 ## Milestones
 
@@ -61,6 +64,9 @@ Sizes: S = 0.5d, M = 1.5d. Estimates compare options; they are not commitments.
 | M3 Client | CM-030..037 | Client | Offline add survives reload and reaches the server once; change in one browser shows in another; no critical/high advisories in runtime dependencies | 9d |
 | M4 Inventory screens | CM-040..043 | Client | Owner walks intake -> assign -> deduct -> reorder in the app against local services | 5d |
 | M5 Cutover | CM-050..053 | API | Local stack runs on the node; owner picks production hosting (CM-053); restore drill done; production switched; old Azure app stopped | 2.5d |
+| M6 Barcode on items | CM-060, CM-072 | API | Contract carries `barcode`; API runs under another product name | 1d |
+| M7 Scan and recognise | CM-061..065 | Client | Scanning a known product ticks it; an unknown one is linked once; a photo yields a confirmation sheet and applies only what is confirmed | 6d |
+| M8 White label | CM-070, CM-071, CM-073 | Client | The sample brand builds with its own name, icons and colours and runs as a plain checklist | 2.5d |
 
 The Client track can start CM-030 as soon as CM-001 is done and needs CM-016 from CM-032 on. M4 needs InventoryService M2-M4 for the matching screens.
 
@@ -81,10 +87,13 @@ Three agents can work at once, one per repo. The only cross-repo waits are CM-01
 | CM-002 | Approve pushing `dev` branches to GitHub | Work stays local on the node |
 | CM-053 | Production hosting shape and domain (deferred) | Everything runs locally |
 | CM-052 | Approve production cutover | Azure production keeps running the old version |
+| CM-073 | Say who the white-label brands are for and whether brands may share an instance | One deployment per brand, no shared instances |
 
 ## Risks
 
 - **Unknown production usage.** Nobody has checked how many lists exist or whether anyone else uses the public app. The import keeps every list; CM-021 reports the count before cutover.
 - **Open tabs at cutover** keep the old client until reloaded and will see errors. Accepted; the cutover note tells users to reload.
 - **Hosting choice changes late.** Packaging is one task (CM-051); a server database would add one provider-swap task per service.
+- **Phone cameras need HTTPS.** Scan and photo features are built and tested on the node (Chromium fake camera) but cannot be used from a phone until production hosting exists (CM-053).
+- **iPhone scanning** depends on the bundled fallback library; it is tested by component tests only until a real device can reach the app.
 - **List ID as the only secret** remains, by design (D7). Rate limiting and no enumeration are the mitigations.
