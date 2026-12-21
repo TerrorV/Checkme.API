@@ -16,6 +16,9 @@ public sealed class OpValidatorTests
             Op.SetState(Id(), Id(), ItemState.Done),
             Op.SetQuantity(Id(), Id()),
             Op.Remove(Id(), Id()),
+            Op.Add(Id(), Id(), "Eggs", barcode: "00000000"),
+            Op.SetBarcode(Id(), Id(), "12345678901234"),
+            Op.SetBarcode(Id(), Id()),
         ];
 
         Assert.Empty(OpValidator.Validate(ops));
@@ -45,6 +48,13 @@ public sealed class OpValidatorTests
         Op.SetQuantity(Id(), Id(), unit: Unit.Kg),
         Op.Add(Id(), Id(), "Milk", 1, (Unit)99),
         new Op(Id(), (OpType)99, Id()),
+        Op.Add(Id(), Id(), "Milk", barcode: "1234567"),
+        Op.SetBarcode(Id(), Id(), "123456789012345"),
+        Op.SetBarcode(Id(), Id(), ""),
+        Op.SetBarcode(Id(), Id(), " 12345678"),
+        Op.SetBarcode(Id(), Id(), "12345678\n"),
+        Op.SetBarcode(Id(), Id(), "1234567a"),
+        Op.SetBarcode(Id(), Id(), "\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668"), // digits, but not ASCII
     };
 
     [Theory]

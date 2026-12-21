@@ -24,12 +24,20 @@ public sealed record OpDto(
     string? Name,
     ItemState? State,
     decimal? Quantity,
-    Unit? Unit);
+    Unit? Unit,
+    [property: RegularExpression("^[0-9]{8,14}$")] string? Barcode);
 
-public sealed record ItemDto(Guid Id, string Name, ItemState State, decimal? Quantity, Unit? Unit, DateTime UpdatedAt)
+public sealed record ItemDto(
+    Guid Id,
+    string Name,
+    ItemState State,
+    decimal? Quantity,
+    Unit? Unit,
+    [property: RegularExpression("^[0-9]{8,14}$")] string? Barcode,
+    DateTime UpdatedAt)
 {
     public static ItemDto From(Item item) =>
-        new(item.Id, item.Name, item.State, item.Quantity, item.Unit, item.UpdatedAt.UtcDateTime);
+        new(item.Id, item.Name, item.State, item.Quantity, item.Unit, item.Barcode, item.UpdatedAt.UtcDateTime);
 }
 
 public sealed record ListDto(Guid Id, int Version, IReadOnlyList<ItemDto> Items)

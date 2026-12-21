@@ -171,12 +171,13 @@ public sealed class ListRepository(
             row.State = item.State;
             row.Quantity = item.Quantity;
             row.Unit = item.Unit;
+            row.Barcode = item.Barcode;
             row.UpdatedAt = item.UpdatedAt;
             row.Removed = item.Removed;
         }
     }
 
-    private static Item ToItem(ItemRow r) => new(r.Id, r.Name, r.State, r.Quantity, r.Unit, r.UpdatedAt, r.Removed);
+    private static Item ToItem(ItemRow r) => new(r.Id, r.Name, r.State, r.Quantity, r.Unit, r.UpdatedAt, r.Removed, r.Barcode);
 
     private static OpResult ToOpResult(AppliedOpRow r) => new(r.OpId, r.Status, r.ItemId, r.Reason);
 
@@ -191,6 +192,7 @@ public sealed class ListRepository(
         ItemState = c.Item.State,
         ItemQuantity = c.Item.Quantity,
         ItemUnit = c.Item.Unit,
+        ItemBarcode = c.Item.Barcode,
         ItemUpdatedAt = c.Item.UpdatedAt,
         ItemRemoved = c.Item.Removed,
     };
@@ -199,6 +201,6 @@ public sealed class ListRepository(
         Change.IdFor(listId, r.Version),
         r.Version,
         r.Kind,
-        new Item(r.ItemId, r.ItemName, r.ItemState, r.ItemQuantity, r.ItemUnit, r.ItemUpdatedAt, r.ItemRemoved),
+        new Item(r.ItemId, r.ItemName, r.ItemState, r.ItemQuantity, r.ItemUnit, r.ItemUpdatedAt, r.ItemRemoved, r.ItemBarcode),
         r.At);
 }

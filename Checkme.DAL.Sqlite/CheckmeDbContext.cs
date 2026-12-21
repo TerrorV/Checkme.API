@@ -41,6 +41,7 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
             e.Property(r => r.State).HasColumnName("state").HasConversion<string>().HasMaxLength(16);
             e.Property(r => r.Quantity).HasColumnName("quantity");
             e.Property(r => r.Unit).HasColumnName("unit").HasConversion<string>().HasMaxLength(8);
+            e.Property(r => r.Barcode).HasColumnName("barcode").HasMaxLength(14);
             e.Property(r => r.UpdatedAt).HasColumnName("updated_at");
             e.Property(r => r.Removed).HasColumnName("removed");
             e.HasIndex(r => new { r.ListId, r.Position }).IsUnique();
@@ -60,6 +61,7 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
             e.Property(r => r.ItemState).HasColumnName("item_state").HasConversion<string>().HasMaxLength(16);
             e.Property(r => r.ItemQuantity).HasColumnName("item_quantity");
             e.Property(r => r.ItemUnit).HasColumnName("item_unit").HasConversion<string>().HasMaxLength(8);
+            e.Property(r => r.ItemBarcode).HasColumnName("item_barcode").HasMaxLength(14);
             e.Property(r => r.ItemUpdatedAt).HasColumnName("item_updated_at");
             e.Property(r => r.ItemRemoved).HasColumnName("item_removed");
         });

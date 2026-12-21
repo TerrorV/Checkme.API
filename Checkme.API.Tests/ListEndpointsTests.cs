@@ -195,6 +195,12 @@ public sealed class ListEndpointsTests(CheckmeApiFactory factory) : IClassFixtur
         Batch("{\"opId\":\"" + Guid.NewGuid() + "\",\"type\":\"setState\",\"itemId\":\"" + Guid.NewGuid() + "\"}"),
         Batch("{\"opId\":\"" + Guid.NewGuid() + "\",\"type\":\"setState\",\"itemId\":\"" + Guid.NewGuid() + "\",\"state\":\"lost\"}"),
         Batch(AddJson("Milk"), AddJson("")),
+        Batch(AddJson("Milk", ",\"barcode\":\"1234567\"")),
+        Batch(AddJson("Milk", ",\"barcode\":\"123456789012345\"")),
+        Batch(AddJson("Milk", ",\"barcode\":\"59012341234x7\"")),
+        Batch(AddJson("Milk", ",\"barcode\":\"\"")),
+        Batch(AddJson("Milk", ",\"barcode\":5901234123457")), // a string, so leading zeros survive
+        Batch(AddJson("Milk"), "{\"opId\":\"" + Guid.NewGuid() + "\",\"type\":\"setBarcode\",\"itemId\":\"" + Guid.NewGuid() + "\",\"barcode\":\"123\"}"),
     };
 
     [Theory]
@@ -296,7 +302,77 @@ public sealed class ListEndpointsTests(CheckmeApiFactory factory) : IClassFixtur
         await AssertProblem(response, HttpStatusCode.BadRequest);
     }
 
+    // ---- barcode (CM-060) ----
+
+    [Fact]
+    public async Task Add_with_barcode_shows_it_in_the_list_and_the_change_feed()
+    {
+        var listId = await CreateList();
+        await PostOpsOk(listId,
+            new { opId = Guid.NewGuid(), type = "add", itemId = Guid.NewGuid(), name = "Milk", barcode = "0012345678905" },
+            new { opId = Guid.NewGuid(), type = "add", itemId = Guid.NewGuid(), name = "Bread" });
+
+        var items = (await GetJson($"/api/v2/lists/{listId}")).GetProperty("items");
+        var changes = (await GetJson($"/api/v2/lists/{listId}/changes?since=0")).GetProperty("changes");
+
+        Assert.Equal("0012345678905", items[0].GetProperty("barcode").GetString());
+        Assert.False(items[1].TryGetProperty("barcode", out _));
+        Assert.Equal("added", changes[0].GetProperty("kind").GetString());
+        Assert.Equal("0012345678905", changes[0].GetProperty("item").GetProperty("barcode").GetString());
+        Assert.False(changes[1].GetProperty("item").TryGetProperty("barcode", out _));
+    }
+
+    [Fact]
+    public async Task SetBarcode_sets_and_clears_and_the_change_feed_shows_both()
+    {
+        var listId = await CreateList();
+        var milk = Guid.NewGuid();
+        await PostOpsOk(listId, new { opId = Guid.NewGuid(), type = "add", itemId = milk, name = "Milk", quantity = 2, unit = "l" });
+
+        await PostOpsOk(listId, new { opId = Guid.NewGuid(), type = "setBarcode", itemId = milk, barcode = "96385074" });
+        var set = (await GetJson($"/api/v2/lists/{listId}")).GetProperty("items")[0];
+        await PostOpsOk(listId, new { opId = Guid.NewGuid(), type = "setBarcode", itemId = milk });
+        var cleared = (await GetJson($"/api/v2/lists/{listId}")).GetProperty("items")[0];
+
+        Assert.Equal("96385074", set.GetProperty("barcode").GetString());
+        Assert.False(cleared.TryGetProperty("barcode", out _));
+        Assert.Equal(2m, cleared.GetProperty("quantity").GetDecimal());
+        var changes = (await GetJson($"/api/v2/lists/{listId}/changes?since=1")).GetProperty("changes");
+        Assert.Equal(2, changes.GetArrayLength());
+
+        // No new kind: consumers written before the barcode reject kinds they do not know (api-v2.md).
+        Assert.All(changes.EnumerateArray(), c => Assert.Equal("quantityChanged", c.GetProperty("kind").GetString()));
+        Assert.Equal("96385074", changes[0].GetProperty("item").GetProperty("barcode").GetString());
+        Assert.False(changes[1].GetProperty("item").TryGetProperty("barcode", out _));
+    }
+
+    [Fact]
+    public async Task Replayed_barcode_ops_write_once()
+    {
+        var listId = await CreateList();
+        var milk = Guid.NewGuid();
+        var add = new { opId = Guid.NewGuid(), type = "add", itemId = milk, name = "Milk", barcode = "96385074" };
+        var set = new { opId = Guid.NewGuid(), type = "setBarcode", itemId = milk, barcode = "5901234123457" };
+        await PostOpsOk(listId, add, set);
+        await PostOpsOk(listId, new { opId = Guid.NewGuid(), type = "setBarcode", itemId = milk, barcode = "12345678" });
+
+        var replay = await PostOpsOk(listId, add, set);
+
+        Assert.All(replay.GetProperty("results").EnumerateArray(), r => Assert.Equal("duplicate", r.GetProperty("status").GetString()));
+        Assert.Equal(3, replay.GetProperty("version").GetInt32());
+        Assert.Equal(3, (await GetJson($"/api/v2/lists/{listId}/changes?since=0")).GetProperty("changes").GetArrayLength());
+        var item = Assert.Single((await GetJson($"/api/v2/lists/{listId}")).GetProperty("items").EnumerateArray());
+        Assert.Equal("12345678", item.GetProperty("barcode").GetString());
+    }
+
     // ---- helpers ----
+
+    private async Task<JsonElement> GetJson(string url)
+    {
+        using var response = await _client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await ReadJson(response);
+    }
 
     private async Task<Guid> CreateList()
     {

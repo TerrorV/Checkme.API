@@ -178,7 +178,8 @@ public static class ListEndpoints
                 dto.Name,
                 dto.State,
                 dto.Quantity,
-                dto.Unit));
+                dto.Unit,
+                dto.Barcode));
         }
 
         return (ops, errors);

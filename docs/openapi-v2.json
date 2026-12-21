@@ -491,6 +491,10 @@
           "unit": {
             "$ref": "#/components/schemas/Unit"
           },
+          "barcode": {
+            "pattern": "^[0-9]{8,14}$",
+            "type": "string"
+          },
           "updatedAt": {
             "type": "string",
             "format": "date-time"
@@ -558,6 +562,10 @@
           },
           "unit": {
             "$ref": "#/components/schemas/Unit"
+          },
+          "barcode": {
+            "pattern": "^[0-9]{8,14}$",
+            "type": "string"
           }
         }
       },
@@ -635,7 +643,8 @@
           "rename",
           "setState",
           "setQuantity",
-          "remove"
+          "remove",
+          "setBarcode"
         ]
       },
       "ProblemDetails": {

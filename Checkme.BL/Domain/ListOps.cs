@@ -65,6 +65,7 @@ public static class ListOps
             OpType.Rename => Rename(list, op, at),
             OpType.SetState => SetState(list, op, at),
             OpType.SetQuantity => SetQuantity(list, op, at),
+            OpType.SetBarcode => SetBarcode(list, op, at),
             OpType.Remove => Remove(list, op, at),
             _ => throw new ArgumentOutOfRangeException(nameof(op), op.Type, "Unknown op type."),
         };
@@ -93,6 +94,11 @@ public static class ListOps
                 merged = merged with { Quantity = op.Quantity, Unit = op.Unit };
             }
 
+            if (op.Barcode is not null)
+            {
+                merged = merged with { Barcode = op.Barcode };
+            }
+
             var result = new OpResult(op.OpId, OpStatus.Merged, existing.Id);
             if (merged == existing)
             {
@@ -100,7 +106,7 @@ public static class ListOps
             }
 
             // One op records one change (rule 1). Reactivation wins the kind; the snapshot carries
-            // any quantity replacement too.
+            // any quantity or barcode replacement too.
             var kind = merged.State != existing.State ? ChangeKind.StateChanged : ChangeKind.QuantityChanged;
             merged = merged with { UpdatedAt = at };
             list.Replace(merged);
@@ -113,7 +119,7 @@ public static class ListOps
             return (new OpResult(op.OpId, OpStatus.Rejected, op.ItemId, OpReasons.ListFull), null);
         }
 
-        var item = new Item(op.ItemId, name, ItemState.Outstanding, op.Quantity, op.Unit, at);
+        var item = new Item(op.ItemId, name, ItemState.Outstanding, op.Quantity, op.Unit, at, Barcode: op.Barcode);
         list.Add(item);
         return (new OpResult(op.OpId, OpStatus.Applied, item.Id), new PendingChange(ChangeKind.Added, item));
     }
@@ -162,6 +168,19 @@ public static class ListOps
         return item.Quantity == op.Quantity && item.Unit == op.Unit
             ? Noop(op)
             : Applied(list, op, item with { Quantity = op.Quantity, Unit = op.Unit, UpdatedAt = at }, ChangeKind.QuantityChanged);
+    }
+
+    private static (OpResult, PendingChange?) SetBarcode(List list, Op op, DateTimeOffset at)
+    {
+        if (FindLive(list, op) is not { } item)
+        {
+            return (NotFound(op), null);
+        }
+
+        // Absent clears the barcode.
+        return string.Equals(item.Barcode, op.Barcode, StringComparison.Ordinal)
+            ? Noop(op)
+            : Applied(list, op, item with { Barcode = op.Barcode, UpdatedAt = at }, ChangeKind.QuantityChanged);
     }
 
     private static (OpResult, PendingChange?) Remove(List list, Op op, DateTimeOffset at)

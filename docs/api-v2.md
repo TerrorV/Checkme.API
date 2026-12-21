@@ -1,6 +1,6 @@
 # Checkme API v2 - contract
 
-Status: specified 2026-12-12 (PLAN.md decisions D2-D7); built by CM-010..015, published by CM-016 (2026-12-13). Change only through a backlog task. Consumers: the Check-me client, InventoryService.
+Status: specified 2026-12-12 (PLAN.md decisions D2-D7); built by CM-010..015, published by CM-016 (2026-12-13); item `barcode` added by CM-060 (2026-12-21). Change only through a backlog task. Consumers: the Check-me client, InventoryService.
 
 Machine-readable form: [`openapi-v2.json`](openapi-v2.json), the document the API serves at `GET /openapi/v2.json`. A test fails when the two differ; regenerate with `CHECKME_UPDATE_OPENAPI=1 dotnet test --filter OpenApiDocumentTests` and commit it with the change to this page.
 
@@ -12,19 +12,25 @@ There is no login. A list's GUID is its access secret. No endpoint lists or sear
 ```
 List     { id: guid, version: int, items: Item[] }
 Item     { id: guid, name: string(1..200), state: "outstanding" | "done",
-           quantity?: decimal(>0, max 3 places), unit?: "pcs" | "g" | "kg" | "ml" | "l", updatedAt: time }
+           quantity?: decimal(>0, max 3 places), unit?: "pcs" | "g" | "kg" | "ml" | "l",
+           barcode?: string(8..14 digits), updatedAt: time }
 Change   { changeId: string, version: int, kind: "added" | "renamed" | "stateChanged" | "quantityChanged" | "removed",
            item: Item, at: time }
-Op       { opId: guid, type: "add",         itemId: guid, name, quantity?, unit? }
+Op       { opId: guid, type: "add",         itemId: guid, name, quantity?, unit?, barcode? }
        | { opId: guid, type: "rename",      itemId: guid, name }
        | { opId: guid, type: "setState",    itemId: guid, state }
        | { opId: guid, type: "setQuantity", itemId: guid, quantity?, unit? }   // both absent clears
+       | { opId: guid, type: "setBarcode",  itemId: guid, barcode? }          // absent clears
        | { opId: guid, type: "remove",      itemId: guid }
 OpResult { opId, status: "applied" | "duplicate" | "merged" | "noop" | "rejected", itemId: guid,
            reason?: "name_taken" | "not_found" | "list_full" }
 ```
 
 `unit` requires `quantity`. `name` is trimmed and must then have 1..200 characters. `changeId` is `"{listId}:{version}"` and never repeats.
+
+`barcode` is a string of 8 to 14 ASCII digits (leading zeros count; not trimmed), anything else is a `400`. The check digit is not verified, and two items of a list may carry the same barcode. Only `add` and `setBarcode` touch it, so a client that does not know the field never clears it.
+
+`kind` `quantityChanged` means that quantity, unit or barcode changed; `item` has the new values. There is no separate kind for a barcode, because consumers written before it reject kinds they do not know.
 
 ## Endpoints
 
@@ -44,7 +50,7 @@ A list id that is not a GUID gets the same `404` as an unknown list. Every `/api
 1. Ops in a batch are applied in order, in one transaction. Each op that changes something raises `version` by one and records one Change.
 2. An `opId` is applied at most once per list. A repeat returns the stored result with status `duplicate`.
 3. `add` with an `itemId` that exists (even removed): `duplicate`, nothing changes.
-4. `add` whose trimmed, case-insensitive name equals a live item's name: no new item. If that item is `done` it becomes `outstanding`. A given quantity/unit replaces the existing one. One change at most: `stateChanged` when it was reactivated, else `quantityChanged`; none (and no version bump) when nothing differs. Status `merged`, `itemId` = the existing item.
+4. `add` whose trimmed, case-insensitive name equals a live item's name: no new item. If that item is `done` it becomes `outstanding`. A given quantity/unit replaces the existing one, and so does a given barcode; an absent one is kept. One change at most: `stateChanged` when it was reactivated, else `quantityChanged`; none (and no version bump) when nothing differs. Status `merged`, `itemId` = the existing item.
 5. `rename` to a name another live item already has: `rejected`, reason `name_taken`.
 6. Ops on an unknown or removed item: `rejected`, reason `not_found`. Removal is final; a removed item never returns.
 7. An op that would change nothing (e.g. `setState` to the current state): `noop`, no version bump.

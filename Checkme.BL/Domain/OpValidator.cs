@@ -2,7 +2,8 @@ namespace Checkme.BL.Domain;
 
 /// <summary>
 /// Shape checks from api-v2.md that make a batch malformed (HTTP 400): batch size, required
-/// fields per op type, name length, quantity range and precision, unit requires quantity.
+/// fields per op type, name length, quantity range and precision, unit requires quantity,
+/// barcode format.
 /// </summary>
 public static class OpValidator
 {
@@ -10,6 +11,8 @@ public static class OpValidator
     public const int MaxOpsPerBatch = 100;
     public const int MaxNameLength = 200;
     public const int MaxQuantityDecimals = 3;
+    public const int MinBarcodeLength = 8;
+    public const int MaxBarcodeLength = 14;
 
     /// <summary>Returns one message per problem; empty when the batch is well formed.</summary>
     public static IReadOnlyList<string> Validate(IReadOnlyList<Op> ops)
@@ -92,5 +95,14 @@ public static class OpValidator
                 }
             }
         }
+
+        if (op.Type is OpType.Add or OpType.SetBarcode && op.Barcode is { } barcode && !IsBarcode(barcode))
+        {
+            yield return $"barcode must have {MinBarcodeLength} to {MaxBarcodeLength} digits and nothing else.";
+        }
     }
+
+    /// <summary>ASCII digits only, not trimmed. The check digit is not verified: shops print their own codes.</summary>
+    private static bool IsBarcode(string value) =>
+        value.Length is >= MinBarcodeLength and <= MaxBarcodeLength && value.All(char.IsAsciiDigit);
 }

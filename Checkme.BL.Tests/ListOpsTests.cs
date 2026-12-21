@@ -370,6 +370,74 @@ public sealed class ListOpsTests
         Assert.Equal(item, Assert.Single(result.Changes).Item);
     }
 
+    // CM-060: optional barcode.
+    [Fact]
+    public void SetBarcode_sets_replaces_and_clears_and_is_noop_when_equal()
+    {
+        var milk = AddItem("Milk", 1, Unit.L);
+
+        var result = Apply(
+            Op.SetBarcode(Id(), milk),
+            Op.SetBarcode(Id(), milk, "5901234123457"),
+            Op.SetBarcode(Id(), milk, "5901234123457"),
+            Op.SetBarcode(Id(), milk, "96385074"),
+            Op.SetBarcode(Id(), milk));
+
+        Assert.Equal(
+            [OpStatus.Noop, OpStatus.Applied, OpStatus.Noop, OpStatus.Applied, OpStatus.Applied],
+            result.Results.Select(r => r.Status));
+        Assert.Equal(["5901234123457", "96385074", null], result.Changes.Select(c => c.Item.Barcode));
+        Assert.All(result.Changes, c => Assert.Equal(ChangeKind.QuantityChanged, c.Kind));
+        Assert.All(result.Changes, c => Assert.Equal((1m, (Unit?)Unit.L), (c.Item.Quantity, c.Item.Unit)));
+        Assert.Equal(4, result.Version);
+    }
+
+    [Fact]
+    public void SetBarcode_on_an_unknown_or_removed_item_is_rejected_not_found()
+    {
+        var milk = AddItem("Milk");
+        Apply(Op.Remove(Id(), milk));
+
+        var result = Apply(Op.SetBarcode(Id(), milk, "96385074"), Op.SetBarcode(Id(), Id(), "96385074"));
+
+        Assert.All(result.Results, r => Assert.Equal((OpStatus.Rejected, OpReasons.NotFound), (r.Status, r.Reason)));
+        Assert.Empty(result.Changes);
+    }
+
+    [Fact]
+    public void Ops_without_a_barcode_field_keep_the_barcode()
+    {
+        var milk = Id();
+        Apply(Op.Add(Id(), milk, "Milk", barcode: "96385074"));
+
+        Apply(
+            Op.Rename(Id(), milk, "Oat milk"),
+            Op.SetQuantity(Id(), milk, 2, Unit.L),
+            Op.SetQuantity(Id(), milk),
+            Op.SetState(Id(), milk, ItemState.Done),
+            Op.Add(Id(), Id(), "oat milk"));
+
+        Assert.Equal("96385074", _list.Find(milk)!.Barcode);
+    }
+
+    [Fact]
+    public void Rule4_add_merge_with_a_barcode_replaces_it_with_one_change_or_none_when_equal()
+    {
+        var milk = AddItem("Milk", 1, Unit.L);
+
+        var first = Apply(Op.Add(Id(), Id(), "milk", barcode: "96385074"));
+        var same = Apply(Op.Add(Id(), Id(), "milk", barcode: "96385074"));
+        Apply(Op.SetState(Id(), milk, ItemState.Done));
+        var reactivated = Apply(Op.Add(Id(), Id(), "milk", barcode: "5901234123457"));
+
+        var change = Assert.Single(first.Changes);
+        Assert.Equal((ChangeKind.QuantityChanged, "96385074", 1m), (change.Kind, change.Item.Barcode, change.Item.Quantity!.Value));
+        Assert.Equal(OpStatus.Merged, Assert.Single(same.Results).Status);
+        Assert.Empty(same.Changes);
+        change = Assert.Single(reactivated.Changes);
+        Assert.Equal((ChangeKind.StateChanged, "5901234123457"), (change.Kind, change.Item.Barcode));
+    }
+
     // Rule 10: at most 2,000 live items per list.
     private void FillToLimit()
     {

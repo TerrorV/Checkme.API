@@ -25,6 +25,7 @@ public enum OpType
     SetState,
     SetQuantity,
     Remove,
+    SetBarcode,
 }
 
 /// <summary>Outcome of one operation (api-v2.md OpResult.status).</summary>
@@ -43,6 +44,11 @@ public enum ChangeKind
     Added,
     Renamed,
     StateChanged,
+
+    /// <summary>
+    /// The quantity, unit or barcode changed. A barcode has no kind of its own: consumers of the v2 feed reject
+    /// kinds they do not know, and the item snapshot tells what changed.
+    /// </summary>
     QuantityChanged,
     Removed,
 }
@@ -71,12 +77,14 @@ public sealed record Item(
     decimal? Quantity,
     Unit? Unit,
     DateTimeOffset UpdatedAt,
-    bool Removed = false);
+    bool Removed = false,
+    string? Barcode = null);
 
 /// <summary>
 /// One operation of a batch. A flat shape mirroring the JSON union in api-v2.md; which fields
 /// matter depends on <see cref="Type"/>, and <see cref="OpValidator"/> checks them.
-/// For <see cref="OpType.SetQuantity"/>, both <see cref="Quantity"/> and <see cref="Unit"/> absent clears the amount.
+/// For <see cref="OpType.SetQuantity"/>, both <see cref="Quantity"/> and <see cref="Unit"/> absent clears the amount;
+/// for <see cref="OpType.SetBarcode"/>, an absent <see cref="Barcode"/> clears the barcode.
 /// </summary>
 public sealed record Op(
     Guid OpId,
@@ -85,10 +93,11 @@ public sealed record Op(
     string? Name = null,
     ItemState? State = null,
     decimal? Quantity = null,
-    Unit? Unit = null)
+    Unit? Unit = null,
+    string? Barcode = null)
 {
-    public static Op Add(Guid opId, Guid itemId, string name, decimal? quantity = null, Unit? unit = null) =>
-        new(opId, OpType.Add, itemId, Name: name, Quantity: quantity, Unit: unit);
+    public static Op Add(Guid opId, Guid itemId, string name, decimal? quantity = null, Unit? unit = null, string? barcode = null) =>
+        new(opId, OpType.Add, itemId, Name: name, Quantity: quantity, Unit: unit, Barcode: barcode);
 
     public static Op Rename(Guid opId, Guid itemId, string name) =>
         new(opId, OpType.Rename, itemId, Name: name);
@@ -98,6 +107,9 @@ public sealed record Op(
 
     public static Op SetQuantity(Guid opId, Guid itemId, decimal? quantity = null, Unit? unit = null) =>
         new(opId, OpType.SetQuantity, itemId, Quantity: quantity, Unit: unit);
+
+    public static Op SetBarcode(Guid opId, Guid itemId, string? barcode = null) =>
+        new(opId, OpType.SetBarcode, itemId, Barcode: barcode);
 
     public static Op Remove(Guid opId, Guid itemId) =>
         new(opId, OpType.Remove, itemId);

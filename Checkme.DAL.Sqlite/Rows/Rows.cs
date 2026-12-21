@@ -31,6 +31,8 @@ public sealed class ItemRow
 
     public Unit? Unit { get; set; }
 
+    public string? Barcode { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 
     public bool Removed { get; set; }
@@ -56,6 +58,8 @@ public sealed class ChangeRow
     public decimal? ItemQuantity { get; set; }
 
     public Unit? ItemUnit { get; set; }
+
+    public string? ItemBarcode { get; set; }
 
     public DateTimeOffset ItemUpdatedAt { get; set; }
 
