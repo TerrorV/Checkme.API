@@ -74,11 +74,37 @@ the environment wins over the file. The script passes settings to the apps as en
 
 | App | Settings |
 | --- | --- |
-| Checkme.API | `ASPNETCORE_URLS=http://127.0.0.1:CHECKME_PORT`, `ConnectionStrings__Checkme=Data Source=data/checkme.db`, `ForwardedHeaders__Enabled=true`, `RateLimiting__PermitLimit`, `RateLimiting__Window`, `ChangeLog__MaxChangesPerList` (README "Configuration") |
+| Checkme.API | `ASPNETCORE_URLS=http://127.0.0.1:CHECKME_PORT`, `Branding__ProductName=CHECKME_PRODUCT_NAME`, `ConnectionStrings__Checkme=Data Source=data/checkme.db`, `ForwardedHeaders__Enabled=true`, `RateLimiting__PermitLimit`, `RateLimiting__Window`, `ChangeLog__MaxChangesPerList` (README "Configuration") |
 | InventoryService | `ASPNETCORE_URLS=http://127.0.0.1:INVENTORY_PORT`, `ConnectionStrings__Inventory=Data Source=data/inventory.db`, `Access__ApiKey` from `secrets.env` |
 | Checkme.Gateway | `ASPNETCORE_URLS=http://STACK_BIND:STACK_PORT`, `Gateway__ClientRoot=app/client`, `ReverseProxy__Clusters__checkme__Destinations__local__Address`, `ReverseProxy__Clusters__inventory__Destinations__local__Address` (routes in `Checkme.Gateway/appsettings.json`) |
 
 All run with `ASPNETCORE_ENVIRONMENT=Production`. No CORS origin is configured: client and APIs share the origin.
+
+## Run a second branded instance
+
+One deployment per brand (PLAN.md D15): a second instance shares nothing with the first. It is the same stack
+in its own folder:
+
+- **Own database:** `CHECKME_STACK_DIR` names a new folder, so it gets its own `data/`, `backups/`, `logs/` and
+  InventoryService key.
+- **Own origin:** its own `STACK_PORT` (a different port is a different origin to the browser, so local copies
+  stay apart), and its own `CHECKME_PORT` and `INVENTORY_PORT`, because the first stack holds the defaults.
+- **Own client build:** `build` writes the client into that folder. `CHECKME_CLIENT_DIR` / `CHECKME_CLIENT_REF`
+  choose what it is built from. The API setting does not rename the client: its name, icons and colours come
+  from the client's brand file (CM-070, not built yet), so until then point these at a branded revision or keep
+  the default client.
+
+```
+export CHECKME_STACK_DIR=~/brand-stack
+mkdir -p "$CHECKME_STACK_DIR/config"
+cp deploy/local/stack.env.sample "$CHECKME_STACK_DIR/config/stack.env"
+# in that stack.env: CHECKME_PRODUCT_NAME=Listly, STACK_PORT=8580, CHECKME_PORT=5580, INVENTORY_PORT=5581
+scripts/stack.sh up
+curl -s http://127.0.0.1:8580/health      # {"status":"Healthy","service":"Listly API"}
+```
+
+Keep `CHECKME_STACK_DIR` set for every later command (`status`, `stop`, `backup`, `restore`, `smoke`); without
+it they act on the default stack. A backup schedule needs its own entry with the variable set.
 
 ## Backup
 

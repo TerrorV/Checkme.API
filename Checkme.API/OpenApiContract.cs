@@ -15,7 +15,7 @@ namespace Checkme.API;
 /// <item>Every <c>/api/v2</c> operation lists the problem documents of the HTTP edge: <c>429</c>, and <c>413</c>
 /// where it takes a body.</item>
 /// <item>The event stream is described as <c>text/event-stream</c>.</item>
-/// <item>The document carries no <c>servers</c> entry (it would name whichever host served it) and a fixed title.</item>
+/// <item>The document carries no <c>servers</c> entry (it would name whichever host served it) and a title taken from <see cref="BrandingOptions"/>.</item>
 /// </list>
 /// </summary>
 public static class OpenApiContract
@@ -25,11 +25,11 @@ public static class OpenApiContract
     public static IServiceCollection AddCheckmeOpenApi(this IServiceCollection services) =>
         services.AddOpenApi(DocumentName, options =>
         {
-            options.AddDocumentTransformer((document, _, _) =>
+            options.AddDocumentTransformer((document, context, _) =>
             {
                 document.Info = new OpenApiInfo
                 {
-                    Title = "Checkme API",
+                    Title = context.ApplicationServices.ServiceTitle(),
                     Version = "2",
                     Description = "Shared checklists. The contract in prose is docs/api-v2.md.",
                 };

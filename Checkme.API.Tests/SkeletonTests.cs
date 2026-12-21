@@ -15,7 +15,7 @@ public sealed class SkeletonTests(CheckmeApiFactory factory) : IClassFixture<Che
         using var response = await client.GetAsync("/health");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync());
+        Assert.Equal("""{"status":"Healthy","service":"Checkme API"}""", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

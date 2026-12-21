@@ -20,6 +20,8 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 // A body or query value that cannot be bound is a 400 problem document in every environment,
 // not an exception (which the Development exception page would turn into an HTML page).
 builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
+// D15: the product name shown by the OpenAPI title, /health and the startup log (Branding:ProductName).
+builder.Services.AddCheckmeBranding(builder.Configuration);
 builder.Services.AddCheckmeOpenApi(); // /openapi/v2.json, committed as docs/openapi-v2.json
 builder.Services.AddCheckmeSqlite(sp =>
     sp.GetRequiredService<IConfiguration>().GetConnectionString("Checkme")
@@ -50,8 +52,10 @@ app.UseStatusCodePages();
 app.UseCheckmeProtection();
 
 app.MapOpenApi(); // /openapi/v2.json
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health", Branding.HealthOutput());
 app.MapListEndpoints();
+
+app.LogCheckmeBanner();
 
 await app.RunAsync();
 

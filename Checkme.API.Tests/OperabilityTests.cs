@@ -22,7 +22,7 @@ public sealed class OperabilityTests
         using var response = await client.GetAsync("/health");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync());
+        Assert.Equal("""{"status":"Healthy","service":"Checkme API"}""", await response.Content.ReadAsStringAsync());
         // The write probe is rolled back: no table is left behind and the database stays writable.
         using var again = await client.GetAsync("/health");
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
@@ -51,7 +51,7 @@ public sealed class OperabilityTests
             using var response = await client.GetAsync("/health");
 
             Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-            Assert.Equal("Unhealthy", await response.Content.ReadAsStringAsync());
+            Assert.Equal("""{"status":"Unhealthy","service":"Checkme API"}""", await response.Content.ReadAsStringAsync());
         }
         finally
         {

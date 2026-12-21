@@ -56,6 +56,7 @@ load_config() {
   CHECKME_RATE_WINDOW="${CHECKME_RATE_WINDOW:-00:01:00}"
   CHECKME_MAX_CHANGES="${CHECKME_MAX_CHANGES:-1000}"
   BACKUP_KEEP="${BACKUP_KEEP:-14}"
+  CHECKME_PRODUCT_NAME="${CHECKME_PRODUCT_NAME:-Checkme}"
   CHECKME_API_DIR="${CHECKME_API_DIR:-$repo}"
   CHECKME_API_REF="${CHECKME_API_REF:-HEAD}"
   CHECKME_CLIENT_DIR="${CHECKME_CLIENT_DIR:-$(dirname "$repo")/Check-me}"
@@ -212,6 +213,7 @@ cmd_start() {
   say "start checkme-api on 127.0.0.1:$CHECKME_PORT"
   ASPNETCORE_ENVIRONMENT=Production \
   ASPNETCORE_URLS="http://127.0.0.1:$CHECKME_PORT" \
+  Branding__ProductName="$CHECKME_PRODUCT_NAME" \
   ConnectionStrings__Checkme="Data Source=$data/checkme.db" \
   ForwardedHeaders__Enabled=true \
   RateLimiting__PermitLimit="$CHECKME_RATE_LIMIT" \
