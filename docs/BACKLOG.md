@@ -48,7 +48,7 @@ Order: first unticked task in your track whose Dep are ticked. IDs are stable. R
 - [ ] CM-053 (S) Production hosting. **Owner decision** (deferred 2026-12-14; options in owner-questions Q-03): choose the Azure shape and domain, then add packaging for it. AC: decision recorded in PLAN.md D9. Dep: CM-051.
 
 ## E6 Barcode on items (M6) - API track
-- [r] CM-060 (S, critical) Optional `barcode` on an item (D13): digits only, 8 to 14 characters, set when the item is added and changeable by an op; carried in list reads and in the change feed. Update docs/api-v2.md and regenerate `docs/openapi-v2.json` in the same commit. Existing clients that omit it keep working. Migration. AC: contract tests: add with barcode, set and clear by op, invalid value -> 400, change feed shows it; replayed op writes once. Dep: CM-016.
+- [x] CM-060 (S, critical) Optional `barcode` on an item (D13): digits only, 8 to 14 characters, set when the item is added and changeable by an op; carried in list reads and in the change feed. Update docs/api-v2.md and regenerate `docs/openapi-v2.json` in the same commit. Existing clients that omit it keep working. Migration. AC: contract tests: add with barcode, set and clear by op, invalid value -> 400, change feed shows it; replayed op writes once. Dep: CM-016.
 - [ ] CM-072 (S) No brand in the API (D15): service title in OpenAPI, health output and log banner from configuration (`Branding:ProductName`, default "Checkme"); "run a second branded instance" section in docs/local-stack.md (own database, own origin, own client build). AC: a test starts the API with another product name and finds it in the OpenAPI title. Dep: CM-051.
 
 ## E7 Scan and recognise (M7) - Client track
