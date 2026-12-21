@@ -30,7 +30,18 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Working assumption: Azure production keeps running the old version.
 
 ## Q-06 Store sections and layout map (PLAN D16; docs/analysis/store-layout.md)
-- Status: OPEN (review later; no tasks scheduled)
+- Status: OPEN (analysis reviewed by the lead 2026-12-21, see its "Review notes"; no tasks scheduled)
+- Lead recommendation: approve layer 1 (sections, private) as the first step; community means file export/import, no accounts.
 - Owner request 2026-12-21: "the checklist part of the project: when used in the context of shopping id like to also have a way to group products based on the location in the supermarket where they can be found. Maybe parhaps provide a map of the locations layout (could be community driven)". Then: "Document it in the plan as the base idea also add your analysis to be reviewed at a later stage".
 - Question: after reviewing the analysis, is file export/import of layouts enough for "community", or should live shared layouts (which need accounts) be planned?
 - Working assumption: nothing is built; D16 stays a proposal.
+
+## Q-07 Recognition engine (INV-082)
+- Status: OPEN
+- Question: local model on the owner's Ollama host, or a hosted model (key given privately, cost per photo)? Also 10 real photos (items, receipts, carts) for the trial.
+- Working assumption: recognition is built and tested against the fake; the feature stays hidden.
+
+## Q-08 White-label terms (CM-073)
+- Status: OPEN
+- Question: are the brands for the owner's own use, or for other people or businesses? May brands share an instance?
+- Working assumption: one deployment per brand, no shared instances, no accounts.

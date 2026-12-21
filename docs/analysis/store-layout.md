@@ -66,3 +66,23 @@ Rough size, not a commitment: layer 1 about 4-5 days of agent work, layer 2 abou
 - Open Food Facts category taxonomy and its licence conditions for commercial use.
 - Fit with the actual Checkme list and item model in api-v2.md.
 
+## Review notes (lead, 2026-12-21) - recommendations, not yet approved by the owner
+
+Checked against docs/api-v2.md and by a short web search (search summaries only; no candidate was installed or its code read).
+
+Findings:
+- **Contract fit.** A List today holds only an id, a version and items: no name, type or store link. Live item names are already unique per list after trimming and ignoring case (rule 4), so that is the natural key for a placement.
+- **Prior art exists.** Groceries (davideshay/groceries), KitchenOwl, LenoreShop and Groce all describe ordering or grouping by aisle or category. That supports layer 1. Adopting one would replace Checkme rather than extend it, so building layer 1 here still makes sense; look at their store setup before designing ours.
+- **OpenStreetMap.** It has an indoor tagging scheme, but the search found no shelf or aisle convention for shops and no coverage figures. Do not depend on it for layouts.
+- **Open Food Facts.** Open Database License: commercial use allowed, attribution required, share-alike on publicly used adapted databases. Keep its data in its own cache table, show the attribution, and do not mix it into shared layouts without reading the full terms. This also applies to INV-071 and CM-063.
+
+Recommended answers to the design questions:
+1. A store is a second synced document with its own GUID as its secret, using the same op and change-feed pattern as a list. No enumeration, works offline, and a household shares a store by sharing its link.
+2. Barcode first, then the trimmed, case-insensitive name (same rule as the list). No plural or language matching at first; a miss lands in "Unsorted" and costs one tap.
+3. Per store, with "copy from another store" instead of chain defaults.
+4. Manual order first. Learned order comes later, as a suggestion the user accepts.
+5. A name typed by the user. No device location.
+6. One section per item and store at first.
+7. Community = file export/import. Live sharing only if accounts are ever approved.
+
+Proposed first step after approval: layer 1 only.
