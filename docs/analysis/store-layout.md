@@ -1,6 +1,6 @@
 # Store sections and layout map - analysis (draft for later review)
 
-Status: **DRAFT, unreviewed.** Written 2026-12-21 by the main assistant after the owner's request in the Personal Inventory topic. The base idea is recorded in PLAN.md as D16 (proposed). Nothing here is scheduled: no tasks are in BACKLOG.md, so no agent will pick it up until the owner has reviewed this and the lead role turns it into tasks.
+Status: **Approved 2026-12-22 for sections and map (PLAN D16, [stores-v2.md](../stores-v2.md) is what gets built); the rest is background.** Originally: DRAFT, unreviewed. Written 2026-12-21 by the main assistant after the owner's request in the Personal Inventory topic. The base idea is recorded in PLAN.md as D16 (proposed). Nothing here is scheduled: no tasks are in BACKLOG.md, so no agent will pick it up until the owner has reviewed this and the lead role turns it into tasks.
 This analysis comes from general knowledge and the existing plan. The Checkme code was not inspected for it, and existing open-source tools were not surveyed (see "To verify at review").
 
 ## The request (owner, 2026-12-21, verbatim)

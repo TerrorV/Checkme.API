@@ -30,11 +30,11 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Working assumption: Azure production keeps running the old version.
 
 ## Q-06 Store sections and layout map (PLAN D16; docs/analysis/store-layout.md)
-- Status: OPEN (analysis reviewed by the lead 2026-12-21, see its "Review notes"; no tasks scheduled)
+- Status: ANSWERED 2026-12-22. Asked to schedule the home brand, sections and map in that order, the owner said: "1 yes". Community sharing (layout files or live) was not part of that question and stays unscheduled.
 - Lead recommendation: approve layer 1 (sections, private) as the first step; community means file export/import, no accounts.
 - Owner request 2026-12-21: "the checklist part of the project: when used in the context of shopping id like to also have a way to group products based on the location in the supermarket where they can be found. Maybe parhaps provide a map of the locations layout (could be community driven)". Then: "Document it in the plan as the base idea also add your analysis to be reviewed at a later stage".
 - Question: after reviewing the analysis, is file export/import of layouts enough for "community", or should live shared layouts (which need accounts) be planned?
-- Working assumption: nothing is built; D16 stays a proposal.
+- Working assumption (community only): no sharing beyond a store's link.
 
 ## Q-07 Recognition engine (INV-082)
 - Status: OPEN
@@ -45,3 +45,7 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Status: ANSWERED 2026-12-22. Owner: "yes other businesses", confirming the lead's proposal "for other people or businesses, with a separate installation for each". The owner also asked what customization is envisioned for own use; no decision on that yet.
 - Question: are the brands for the owner's own use, or for other people or businesses? May brands share an instance?
 - Working assumption: one deployment per brand, no shared instances, no accounts.
+
+## Q-09 Own brand and languages (PLAN D17, D18)
+- Status: ANSWERED 2026-12-22. Owner on name and colour: "surprize me". On languages: "i can do with english but localization is a must (id like to have bulgarian and spansih as a start apart from en".
+- Lead's choice: Domako, teal and amber (D17). Easy to change: one folder, `brand/domako/`.

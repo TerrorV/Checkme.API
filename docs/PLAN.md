@@ -51,7 +51,9 @@ Out of scope: accounts and login, native apps, file attachments.
 | D13 | **Scan to check off (owner 2026-12-18).** An item may carry a `barcode`. The client scans with the camera and ticks the matching outstanding item; an unknown code is linked once by the user and remembered. Checkme itself never calls a product database; lookups go through InventoryService when it is configured. | The checklist stays usable alone; the second scan of a product needs no typing. |
 | D14 | **Photo recognition (owner 2026-12-18)** of a single item, a receipt or a cart is offered when InventoryService has an engine configured. It only proposes ticks and additions; the user confirms. Photos are not stored. | A cart photo misses hidden items; a wrong automatic tick is worse than one extra tap. |
 | D15 | **White label (owner 2026-12-18).** Branding is a build-time brand file in the client (name, icons, colours, language, feature switches) plus a configured product name in each API. One deployment per brand; brands are for other businesses, each with its own installation; no shared instances, no accounts (owner 2026-12-22, CM-073). | Smallest model that lets the apps ship under another name without forking the code. |
-| D16 | **Store sections and layout map (owner 2026-12-21; PROPOSED, base idea only).** When a list is used for shopping it can be linked to a store and its items grouped by the section of the shop where they are found, in walking order. Later layers: a schematic layout map, and community-shared layouts (file export/import first; live sharing needs accounts and is a separate decision). Analysis for later review: [analysis/store-layout.md](analysis/store-layout.md). Not scheduled: no tasks in BACKLOG.md yet. | Owner request. Grouping by section is useful alone; the map and the community build on it. |
+| D16 | **Store sections and layout map (owner 2026-12-21; approved 2026-12-22).** A store is its own synced document with ordered sections and item placements ([stores-v2.md](stores-v2.md)); the shopping view groups outstanding items by section in walking order; then a schematic grid map. The device chooses the store for a list, and stores are shared by link, so the list contract does not change. No change feed or event stream (simpler than the lead's 12-21 note: stores are small and change rarely). Not scheduled: learned order, category defaults, layout files for the community, live sharing. Background: [analysis/store-layout.md](analysis/store-layout.md). | Grouping by section is useful alone; the map builds on it. |
+| D17 | **Home brand (owner 2026-12-22: "surprize me").** The owner's own build is the brand `domako`: name Domako (from Bulgarian домакин, householder; reads the same in all three languages), deep teal with warm amber, dark mode, every feature on. The default brand stays Check-me. The local stack builds `domako`. The name was not checked for trademarks; do that before selling anything under it. | The owner is the first brand; the same code serves business customers. |
+| D18 | **Languages (owner 2026-12-22: "localization is a must").** English, Bulgarian and Spanish in every brand. The language is the user's choice, else the browser's, else the brand's `language`. Texts live in typed catalogues in the client, split so a switched-off feature leaves no text in the build. APIs stay English: the client words errors from status and fields. User data is never translated. | New screens are written in all three languages from the start, so this comes before the store screens. |
 
 ## Milestones
 
@@ -68,7 +70,9 @@ Sizes: S = 0.5d, M = 1.5d. Estimates compare options; they are not commitments.
 | M6 Barcode on items | CM-060, CM-072 | API | Contract carries `barcode`; API runs under another product name | 1d |
 | M7 Scan and recognise | CM-061..065 | Client | Scanning a known product ticks it; an unknown one is linked once; a photo yields a confirmation sheet and applies only what is confirmed | 6d |
 | M8 White label | CM-070, CM-071, CM-073 | Client | The sample brand builds with its own name, icons and colours and runs as a plain checklist | 2.5d |
-| M9 Store sections (proposed, D16) | not yet in BACKLOG.md | API + Client | To be defined after the owner reviews analysis/store-layout.md | about 4-5d for the core layer |
+| M9 Home brand and languages | CM-074..077, INV-091 | Client + API + Inventory | The local stack shows Domako in English, Bulgarian and Spanish; no English text left on a screen in the other two; Cyrillic names match whatever their case | 5d |
+| M10 Store sections | CM-080, CM-082, CM-083 | API + Client | Items on a list show grouped by section in walking order, also offline; a second device opens the same store by link | 5d |
+| M11 Store map | CM-081, CM-084, CM-085 | API + Client | A map drawn on a phone-sized screen highlights the sections that still hold outstanding items | 3.5d |
 
 The Client track can start CM-030 as soon as CM-001 is done and needs CM-016 from CM-032 on. M4 needs InventoryService M2-M4 for the matching screens.
 
@@ -89,7 +93,6 @@ Three agents can work at once, one per repo. The only cross-repo waits are CM-01
 | CM-002 | Approve pushing `dev` branches to GitHub | Work stays local on the node |
 | CM-053 | Production hosting shape and domain (deferred) | Everything runs locally |
 | CM-052 | Approve production cutover | Azure production keeps running the old version |
-| D16 review | Review analysis/store-layout.md; say whether community means file export/import or live shared layouts (accounts) | Base idea only; no tasks scheduled |
 
 ## Risks
 
