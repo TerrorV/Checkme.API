@@ -42,6 +42,6 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Working assumption: recognition is built and tested against the fake; the feature stays hidden.
 
 ## Q-08 White-label terms (CM-073)
-- Status: OPEN
+- Status: ANSWERED 2026-12-22. Owner: "yes other businesses", confirming the lead's proposal "for other people or businesses, with a separate installation for each". The owner also asked what customization is envisioned for own use; no decision on that yet.
 - Question: are the brands for the owner's own use, or for other people or businesses? May brands share an instance?
 - Working assumption: one deployment per brand, no shared instances, no accounts.

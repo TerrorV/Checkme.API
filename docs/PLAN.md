@@ -50,7 +50,7 @@ Out of scope: accounts and login, native apps, file attachments.
 | D12 | Agents commit on local branch `dev` in each repo. Pushing, merging to `main` and deploying are owner-approved steps. | A push to `main` is a production deploy today. |
 | D13 | **Scan to check off (owner 2026-12-18).** An item may carry a `barcode`. The client scans with the camera and ticks the matching outstanding item; an unknown code is linked once by the user and remembered. Checkme itself never calls a product database; lookups go through InventoryService when it is configured. | The checklist stays usable alone; the second scan of a product needs no typing. |
 | D14 | **Photo recognition (owner 2026-12-18)** of a single item, a receipt or a cart is offered when InventoryService has an engine configured. It only proposes ticks and additions; the user confirms. Photos are not stored. | A cart photo misses hidden items; a wrong automatic tick is worse than one extra tap. |
-| D15 | **White label (owner 2026-12-18).** Branding is a build-time brand file in the client (name, icons, colours, language, feature switches) plus a configured product name in each API. One deployment per brand; no shared instances and no accounts until CM-073 says otherwise. | Smallest model that lets the apps ship under another name without forking the code. |
+| D15 | **White label (owner 2026-12-18).** Branding is a build-time brand file in the client (name, icons, colours, language, feature switches) plus a configured product name in each API. One deployment per brand; brands are for other businesses, each with its own installation; no shared instances, no accounts (owner 2026-12-22, CM-073). | Smallest model that lets the apps ship under another name without forking the code. |
 | D16 | **Store sections and layout map (owner 2026-12-21; PROPOSED, base idea only).** When a list is used for shopping it can be linked to a store and its items grouped by the section of the shop where they are found, in walking order. Later layers: a schematic layout map, and community-shared layouts (file export/import first; live sharing needs accounts and is a separate decision). Analysis for later review: [analysis/store-layout.md](analysis/store-layout.md). Not scheduled: no tasks in BACKLOG.md yet. | Owner request. Grouping by section is useful alone; the map and the community build on it. |
 
 ## Milestones
@@ -89,7 +89,6 @@ Three agents can work at once, one per repo. The only cross-repo waits are CM-01
 | CM-002 | Approve pushing `dev` branches to GitHub | Work stays local on the node |
 | CM-053 | Production hosting shape and domain (deferred) | Everything runs locally |
 | CM-052 | Approve production cutover | Azure production keeps running the old version |
-| CM-073 | Say who the white-label brands are for and whether brands may share an instance | One deployment per brand, no shared instances |
 | D16 review | Review analysis/store-layout.md; say whether community means file export/import or live shared layouts (accounts) | Base idea only; no tasks scheduled |
 
 ## Risks
