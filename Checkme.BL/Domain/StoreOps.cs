@@ -1,7 +1,7 @@
 namespace Checkme.BL.Domain;
 
 /// <summary>
-/// Applies a batch of ops to a store following stores-v2.md rules 1-5 and 8. Pure code: no I/O. The caller stores the
+/// Applies a batch of ops to a store following stores-v2.md rules 1-5, 7 and 8. Pure code: no I/O. The caller stores the
 /// result in one transaction and serialises writers per store.
 /// </summary>
 public static class StoreOps
@@ -62,6 +62,8 @@ public static class StoreOps
         public static readonly Outcome NameTaken = new(StoreOpStatus.Rejected, StoreOpReasons.NameTaken);
         public static readonly Outcome NotFound = new(StoreOpStatus.Rejected, StoreOpReasons.NotFound);
         public static readonly Outcome StoreFull = new(StoreOpStatus.Rejected, StoreOpReasons.StoreFull);
+        public static readonly Outcome NoMap = new(StoreOpStatus.Rejected, StoreOpReasons.NoMap);
+        public static readonly Outcome OutOfBounds = new(StoreOpStatus.Rejected, StoreOpReasons.OutOfBounds);
     }
 
     // The validator has made sure that the fields an op type needs are there.
@@ -75,6 +77,8 @@ public static class StoreOps
             StoreOpType.RemoveSection => RemoveSection(store, op.SectionId!.Value),
             StoreOpType.Place => Place(store, op.Name!.Trim(), op.Barcode, op.SectionId!.Value),
             StoreOpType.Unplace => store.Unplace(op.Name!.Trim()) ? Outcome.Applied : Outcome.Noop,
+            StoreOpType.SetMap => SetMap(store, op.Map),
+            StoreOpType.SetBox => SetBox(store, op.SectionId!.Value, op.Box),
             _ => throw new ArgumentOutOfRangeException(nameof(op), op.Type, "Unknown op type."),
         };
 
@@ -193,6 +197,56 @@ public static class StoreOps
         }
 
         store.Place(placement);
+        return Outcome.Applied;
+    }
+
+    private static Outcome SetMap(Store store, StoreMap? map)
+    {
+        // Rule 7: the entrance and every box already drawn must be on the new map.
+        if (map is not null
+            && ((map.Entrance is { } entrance && !map.Contains(entrance))
+                || store.Sections.Any(s => s.Box is { } box && !map.Contains(box))))
+        {
+            return Outcome.OutOfBounds;
+        }
+
+        if (store.Map == map)
+        {
+            return Outcome.Noop;
+        }
+
+        store.SetMap(map);
+        return Outcome.Applied;
+    }
+
+    private static Outcome SetBox(Store store, Guid sectionId, Box? box)
+    {
+        var index = store.IndexOfSection(sectionId);
+        if (index < 0)
+        {
+            return Outcome.NotFound;
+        }
+
+        if (box is not null)
+        {
+            if (store.Map is not { } map)
+            {
+                return Outcome.NoMap;
+            }
+
+            if (!map.Contains(box))
+            {
+                return Outcome.OutOfBounds;
+            }
+        }
+
+        var section = store.Sections[index];
+        if (section.Box == box)
+        {
+            return Outcome.Noop;
+        }
+
+        store.ReplaceSection(index, section with { Box = box });
         return Outcome.Applied;
     }
 }

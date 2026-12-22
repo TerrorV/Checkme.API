@@ -95,6 +95,10 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
             e.Property(r => r.Id).HasColumnName("id");
             e.Property(r => r.Version).HasColumnName("version").IsConcurrencyToken();
             e.Property(r => r.Name).HasColumnName("name").HasMaxLength(100);
+            e.Property(r => r.MapColumns).HasColumnName("map_columns");
+            e.Property(r => r.MapRows).HasColumnName("map_rows");
+            e.Property(r => r.EntranceX).HasColumnName("entrance_x");
+            e.Property(r => r.EntranceY).HasColumnName("entrance_y");
             e.Property(r => r.CreatedAt).HasColumnName("created_at");
         });
 
@@ -109,6 +113,10 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
             e.Property(r => r.Id).HasColumnName("id");
             e.Property(r => r.Position).HasColumnName("position");
             e.Property(r => r.Name).HasColumnName("name").HasMaxLength(60);
+            e.Property(r => r.BoxX).HasColumnName("box_x");
+            e.Property(r => r.BoxY).HasColumnName("box_y");
+            e.Property(r => r.BoxWidth).HasColumnName("box_width");
+            e.Property(r => r.BoxHeight).HasColumnName("box_height");
             e.Property(r => r.Removed).HasColumnName("removed");
         });
 

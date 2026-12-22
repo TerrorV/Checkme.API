@@ -12,6 +12,16 @@ public sealed class StoreRow
 
     public string Name { get; set; } = "";
 
+    /// <summary>Size of the map's grid; both null when the store has no map.</summary>
+    public int? MapColumns { get; set; }
+
+    public int? MapRows { get; set; }
+
+    /// <summary>Cell of the entrance on the map; both null when it is not marked.</summary>
+    public int? EntranceX { get; set; }
+
+    public int? EntranceY { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }
 
@@ -26,6 +36,15 @@ public sealed class SectionRow
     public int Position { get; set; }
 
     public string Name { get; set; } = "";
+
+    /// <summary>The section's box on the map; all four null when it is not drawn, and for a removed section.</summary>
+    public int? BoxX { get; set; }
+
+    public int? BoxY { get; set; }
+
+    public int? BoxWidth { get; set; }
+
+    public int? BoxHeight { get; set; }
 
     public bool Removed { get; set; }
 }

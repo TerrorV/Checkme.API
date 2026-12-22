@@ -1,8 +1,8 @@
 namespace Checkme.BL.Domain;
 
 /// <summary>
-/// A store in memory: its version, name, sections in walking order, the ids of removed sections, placements, and the
-/// results of previously applied ops. Changed only through <see cref="StoreOps.Apply"/>.
+/// A store in memory: its version, name, map, sections in walking order, the ids of removed sections, placements, and
+/// the results of previously applied ops. Changed only through <see cref="StoreOps.Apply"/>.
 /// </summary>
 public sealed class Store
 {
@@ -30,6 +30,7 @@ public sealed class Store
     /// Stored op results. Must contain at least the results for every opId of the batch about to be applied; older
     /// entries may be left out.
     /// </param>
+    /// <param name="map">The map, if one was drawn.</param>
     public Store(
         Guid id,
         int version,
@@ -37,12 +38,14 @@ public sealed class Store
         IEnumerable<Section> sections,
         IEnumerable<Guid> removedSectionIds,
         IEnumerable<Placement> placements,
-        IEnumerable<StoreOpResult> appliedOps)
+        IEnumerable<StoreOpResult> appliedOps,
+        StoreMap? map = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(version);
         Id = id;
         Version = version;
         Name = name;
+        Map = map;
         _sections.AddRange(sections);
         _removedSectionIds.UnionWith(removedSectionIds);
         foreach (var placement in placements)
@@ -62,6 +65,9 @@ public sealed class Store
     public int Version { get; internal set; }
 
     public string Name { get; internal set; }
+
+    /// <summary>The grid the section boxes are on; null when the store has no map, and then no section has a box.</summary>
+    public StoreMap? Map { get; private set; }
 
     /// <summary>The sections in walking order.</summary>
     public IReadOnlyList<Section> Sections => _sections;
@@ -94,7 +100,20 @@ public sealed class Store
         _sections.Insert(to, section);
     }
 
-    /// <summary>Removes the section and its placements, and remembers its id.</summary>
+    /// <summary>Replaces the map. The boxes stay, except when the map goes: then they all go with it (rule 7).</summary>
+    internal void SetMap(StoreMap? map)
+    {
+        Map = map;
+        if (map is null)
+        {
+            for (var i = 0; i < _sections.Count; i++)
+            {
+                _sections[i] = _sections[i] with { Box = null };
+            }
+        }
+    }
+
+    /// <summary>Removes the section, its box and its placements, and remembers its id.</summary>
     internal void RemoveSection(int index)
     {
         var id = _sections[index].Id;

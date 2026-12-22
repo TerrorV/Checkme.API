@@ -228,6 +228,22 @@ namespace Checkme.DAL.Sqlite.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<int?>("BoxHeight")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("box_height");
+
+                    b.Property<int?>("BoxWidth")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("box_width");
+
+                    b.Property<int?>("BoxX")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("box_x");
+
+                    b.Property<int?>("BoxY")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("box_y");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -287,6 +303,22 @@ namespace Checkme.DAL.Sqlite.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("created_at");
+
+                    b.Property<int?>("EntranceX")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("entrance_x");
+
+                    b.Property<int?>("EntranceY")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("entrance_y");
+
+                    b.Property<int?>("MapColumns")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("map_columns");
+
+                    b.Property<int?>("MapRows")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("map_rows");
 
                     b.Property<string>("Name")
                         .IsRequired()

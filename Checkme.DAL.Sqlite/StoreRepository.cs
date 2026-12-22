@@ -95,6 +95,10 @@ public sealed class StoreRepository(CheckmeDbContext db, StoreWriteLocks locks, 
         {
             storeRow.Version = result.Version;
             storeRow.Name = store.Name;
+            storeRow.MapColumns = store.Map?.Columns;
+            storeRow.MapRows = store.Map?.Rows;
+            storeRow.EntranceX = store.Map?.Entrance?.X;
+            storeRow.EntranceY = store.Map?.Entrance?.Y;
             SaveSections(store, sectionRows);
             SavePlacements(store, placementRows);
         }
@@ -133,11 +137,22 @@ public sealed class StoreRepository(CheckmeDbContext db, StoreWriteLocks locks, 
             // Unchanged values leave the row unmodified; EF only updates what differs.
             row.Name = section.Name;
             row.Position = position;
+            SetBox(row, section.Box);
         }
 
         foreach (var id in store.RemovedSectionIds)
         {
-            RowFor(id).Removed = true;
+            var row = RowFor(id);
+            row.Removed = true;
+            SetBox(row, null);
+        }
+
+        static void SetBox(SectionRow row, Box? box)
+        {
+            row.BoxX = box?.X;
+            row.BoxY = box?.Y;
+            row.BoxWidth = box?.Width;
+            row.BoxHeight = box?.Height;
         }
 
         // A section added and removed in the same batch gets a row too: its id must stay used.
@@ -182,8 +197,19 @@ public sealed class StoreRepository(CheckmeDbContext db, StoreWriteLocks locks, 
             store.Id,
             store.Version,
             store.Name,
-            sections.Where(s => !s.Removed).Select(s => new Section(s.Id, s.Name)),
+            sections.Where(s => !s.Removed).Select(s => new Section(s.Id, s.Name, BoxOf(s))),
             sections.Where(s => s.Removed).Select(s => s.Id),
             placements.Select(p => new Placement(p.Name, p.Barcode, p.SectionId)),
-            appliedOps.Select(a => new StoreOpResult(a.OpId, a.Status, a.Reason)));
+            appliedOps.Select(a => new StoreOpResult(a.OpId, a.Status, a.Reason)),
+            MapOf(store));
+
+    private static StoreMap? MapOf(StoreRow row) =>
+        row is { MapColumns: { } columns, MapRows: { } rows }
+            ? new StoreMap(columns, rows, row is { EntranceX: { } x, EntranceY: { } y } ? new Cell(x, y) : null)
+            : null;
+
+    private static Box? BoxOf(SectionRow row) =>
+        row is { BoxX: { } x, BoxY: { } y, BoxWidth: { } width, BoxHeight: { } height }
+            ? new Box(x, y, width, height)
+            : null;
 }

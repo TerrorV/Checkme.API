@@ -2,7 +2,7 @@ using Checkme.BL.Domain;
 
 namespace Checkme.BL.Tests;
 
-/// <summary>stores-v2.md rules 1-5 and 8, one or more tests each.</summary>
+/// <summary>stores-v2.md rules 1-5, 7 and 8, one or more tests each.</summary>
 public sealed class StoreOpsTests
 {
     private const string BarcodeA = "3800000000017";
@@ -31,7 +31,7 @@ public sealed class StoreOpsTests
         Assert.Equal(version + 1, _store.Version);
     }
 
-    /// <summary>The op gets this status and leaves version, name, sections and placements alone.</summary>
+    /// <summary>The op gets this status and leaves version, name, map, sections and placements alone.</summary>
     private void AssertUnchanged(StoreOp op, StoreOpStatus status, string? reason = null)
     {
         var before = Snapshot();
@@ -40,7 +40,7 @@ public sealed class StoreOpsTests
     }
 
     private string Snapshot() =>
-        $"{_store.Version}|{_store.Name}|{string.Join(",", _store.Sections)}|{string.Join(",", _store.Placements)}";
+        $"{_store.Version}|{_store.Name}|{_store.Map}|{string.Join(",", _store.Sections)}|{string.Join(",", _store.Placements)}";
 
     private string[] SectionNames() => [.. _store.Sections.Select(s => s.Name)];
 
@@ -283,6 +283,168 @@ public sealed class StoreOpsTests
         AssertUnchanged(StoreOp.Unplace(Id(), "Bread"), StoreOpStatus.Noop);
         AssertApplied(StoreOp.Unplace(Id(), "Milk"));
         Assert.Empty(_store.Placements);
+    }
+
+    // ---- Rule 7: map and boxes ----
+
+    [Fact]
+    public void Rule7_setMap_draws_replaces_and_clears_the_map_each_as_one_change()
+    {
+        AssertApplied(StoreOp.SetMap(Id(), new StoreMap(10, 8, new Cell(9, 7))));
+        Assert.Equal(new StoreMap(10, 8, new Cell(9, 7)), _store.Map);
+
+        AssertUnchanged(StoreOp.SetMap(Id(), new StoreMap(10, 8, new Cell(9, 7))), StoreOpStatus.Noop);
+
+        // The map is replaced as a whole: without an entrance it has none.
+        AssertApplied(StoreOp.SetMap(Id(), new StoreMap(10, 8)));
+        Assert.Equal(new StoreMap(10, 8), _store.Map);
+
+        AssertApplied(StoreOp.SetMap(Id()));
+        Assert.Null(_store.Map);
+        AssertUnchanged(StoreOp.SetMap(Id()), StoreOpStatus.Noop);
+    }
+
+    [Fact]
+    public void Rule7_setBox_draws_moves_and_clears_a_box()
+    {
+        var dairy = AddSection("Dairy");
+        Apply(StoreOp.SetMap(Id(), new StoreMap(10, 8)));
+
+        AssertApplied(StoreOp.SetBox(Id(), dairy, new Box(0, 0, 10, 8))); // the whole map
+        AssertApplied(StoreOp.SetBox(Id(), dairy, new Box(9, 7, 1, 1))); // the last cell
+        Assert.Equal(new Section(dairy, "Dairy", new Box(9, 7, 1, 1)), Assert.Single(_store.Sections));
+        AssertUnchanged(StoreOp.SetBox(Id(), dairy, new Box(9, 7, 1, 1)), StoreOpStatus.Noop);
+
+        AssertApplied(StoreOp.SetBox(Id(), dairy));
+        Assert.Null(_store.Sections[0].Box);
+        AssertUnchanged(StoreOp.SetBox(Id(), dairy), StoreOpStatus.Noop);
+    }
+
+    [Fact]
+    public void Rule7_a_box_without_a_map_is_rejected_with_no_map_and_clearing_one_is_a_noop()
+    {
+        var dairy = AddSection("Dairy");
+
+        AssertUnchanged(StoreOp.SetBox(Id(), dairy, new Box(0, 0, 1, 1)), StoreOpStatus.Rejected, StoreOpReasons.NoMap);
+        AssertUnchanged(StoreOp.SetBox(Id(), dairy, new Box(-1, 0, 1, 1)), StoreOpStatus.Rejected, StoreOpReasons.NoMap);
+        AssertUnchanged(StoreOp.SetBox(Id(), dairy), StoreOpStatus.Noop);
+    }
+
+    [Fact]
+    public void Rule7_setBox_of_an_unknown_or_removed_section_is_not_found_with_and_without_a_map()
+    {
+        var removed = AddSection("Dairy");
+        Apply(StoreOp.RemoveSection(Id(), removed));
+
+        foreach (var map in new[] { null, new StoreMap(10, 8) })
+        {
+            Apply(StoreOp.SetMap(Id(), map));
+            foreach (var gone in new[] { Id(), removed })
+            {
+                AssertUnchanged(StoreOp.SetBox(Id(), gone, new Box(99, 0, 1, 1)), StoreOpStatus.Rejected, StoreOpReasons.NotFound);
+                AssertUnchanged(StoreOp.SetBox(Id(), gone), StoreOpStatus.Rejected, StoreOpReasons.NotFound);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(-1, 0, 1, 1)]
+    [InlineData(0, -1, 1, 1)]
+    [InlineData(10, 0, 1, 1)]
+    [InlineData(0, 8, 1, 1)]
+    [InlineData(8, 0, 3, 1)]
+    [InlineData(0, 6, 1, 3)]
+    [InlineData(1, 0, int.MaxValue, 1)]
+    [InlineData(int.MaxValue, 0, int.MaxValue, 1)]
+    [InlineData(0, int.MaxValue, 1, int.MaxValue)]
+    public void Rule7_a_box_that_is_not_wholly_on_the_map_is_out_of_bounds(int x, int y, int width, int height)
+    {
+        var dairy = AddSection("Dairy");
+        Apply(StoreOp.SetMap(Id(), new StoreMap(10, 8)), StoreOp.SetBox(Id(), dairy, new Box(1, 1, 2, 2)));
+
+        AssertUnchanged(
+            StoreOp.SetBox(Id(), dairy, new Box(x, y, width, height)), StoreOpStatus.Rejected, StoreOpReasons.OutOfBounds);
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(0, -1)]
+    [InlineData(10, 0)]
+    [InlineData(0, 8)]
+    public void Rule7_an_entrance_outside_the_map_is_out_of_bounds(int x, int y)
+    {
+        var op = StoreOp.SetMap(Id(), new StoreMap(10, 8, new Cell(x, y)));
+        AssertUnchanged(op, StoreOpStatus.Rejected, StoreOpReasons.OutOfBounds);
+
+        Apply(StoreOp.SetMap(Id(), new StoreMap(10, 8, new Cell(3, 3))));
+        AssertUnchanged(op with { OpId = Id() }, StoreOpStatus.Rejected, StoreOpReasons.OutOfBounds);
+    }
+
+    [Fact]
+    public void Rule7_the_map_shrinks_only_as_far_as_the_boxes_and_the_entrance_allow()
+    {
+        var dairy = AddSection("Dairy");
+        AddSection("Not drawn");
+        var box = new Box(2, 3, 4, 2); // up to column 6 and row 5
+        Apply(StoreOp.SetMap(Id(), new StoreMap(10, 8, new Cell(9, 0))), StoreOp.SetBox(Id(), dairy, box));
+
+        AssertUnchanged(StoreOp.SetMap(Id(), new StoreMap(5, 8)), StoreOpStatus.Rejected, StoreOpReasons.OutOfBounds);
+        AssertUnchanged(StoreOp.SetMap(Id(), new StoreMap(10, 4)), StoreOpStatus.Rejected, StoreOpReasons.OutOfBounds);
+        AssertUnchanged(StoreOp.SetMap(Id(), new StoreMap(9, 8, new Cell(9, 0))), StoreOpStatus.Rejected, StoreOpReasons.OutOfBounds);
+
+        AssertApplied(StoreOp.SetMap(Id(), new StoreMap(6, 5)));
+        Assert.Equal(box, _store.Sections[0].Box);
+    }
+
+    [Fact]
+    public void Rule7_clearing_the_map_removes_every_box_and_a_new_map_starts_without_them()
+    {
+        var dairy = AddSection("Dairy");
+        var bakery = AddSection("Bakery");
+        Apply(
+            StoreOp.SetMap(Id(), new StoreMap(10, 8, new Cell(0, 0))),
+            StoreOp.SetBox(Id(), dairy, new Box(0, 0, 2, 2)),
+            StoreOp.SetBox(Id(), bakery, new Box(1, 1, 2, 2)), // overlapping is allowed
+            StoreOp.Place(Id(), "Milk", dairy));
+        Assert.Equal([new Box(0, 0, 2, 2), new Box(1, 1, 2, 2)], _store.Sections.Select(s => s.Box));
+
+        AssertApplied(StoreOp.SetMap(Id()));
+
+        Assert.Null(_store.Map);
+        Assert.Equal([new Section(dairy, "Dairy"), new Section(bakery, "Bakery")], _store.Sections);
+        Assert.Single(_store.Placements);
+        AssertApplied(StoreOp.SetMap(Id(), new StoreMap(4, 4)));
+        Assert.All(_store.Sections, s => Assert.Null(s.Box));
+    }
+
+    [Fact]
+    public void Rule7_a_removed_section_takes_its_box_along_so_the_map_can_shrink()
+    {
+        var dairy = AddSection("Dairy");
+        var bakery = AddSection("Bakery");
+        Apply(
+            StoreOp.SetMap(Id(), new StoreMap(10, 8)),
+            StoreOp.SetBox(Id(), dairy, new Box(8, 6, 2, 2)),
+            StoreOp.SetBox(Id(), bakery, new Box(0, 0, 2, 2)));
+
+        AssertApplied(StoreOp.RemoveSection(Id(), dairy));
+
+        Assert.Equal(new Section(bakery, "Bakery", new Box(0, 0, 2, 2)), Assert.Single(_store.Sections));
+        AssertApplied(StoreOp.SetMap(Id(), new StoreMap(4, 4)));
+    }
+
+    [Fact]
+    public void Rule7_a_box_stays_when_its_section_is_renamed_or_moved()
+    {
+        var dairy = AddSection("Dairy");
+        AddSection("Bakery");
+        var box = new Box(1, 1, 2, 2);
+        Apply(StoreOp.SetMap(Id(), new StoreMap(10, 8)), StoreOp.SetBox(Id(), dairy, box));
+
+        AssertApplied(StoreOp.RenameSection(Id(), dairy, "Milk"));
+        AssertApplied(StoreOp.MoveSection(Id(), dairy));
+
+        Assert.Equal(new Section(dairy, "Milk", box), _store.Sections[1]);
     }
 
     // ---- Rule 8: limits ----

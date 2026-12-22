@@ -187,6 +187,38 @@ public sealed class StoreRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Map_and_boxes_round_trip_and_are_cleared()
+    {
+        var storeId = await NewStore();
+        Guid a = Id(), b = Id();
+        await Apply(storeId,
+            StoreOp.AddSection(Id(), a, "A"),
+            StoreOp.AddSection(Id(), b, "B"),
+            StoreOp.SetMap(Id(), new StoreMap(10, 8, new Cell(9, 7))),
+            StoreOp.SetBox(Id(), a, new Box(1, 2, 3, 4)),
+            StoreOp.SetBox(Id(), b, new Box(0, 0, 10, 8)));
+
+        var drawn = await Get(storeId);
+        Assert.Equal(new StoreMap(10, 8, new Cell(9, 7)), drawn.Map);
+        Assert.Equal([new Section(a, "A", new Box(1, 2, 3, 4)), new Section(b, "B", new Box(0, 0, 10, 8))], drawn.Sections);
+
+        // The big box and the entrance go, so the map can shrink; a removed section keeps no box in its row.
+        await Apply(storeId, StoreOp.RemoveSection(Id(), b), StoreOp.SetMap(Id(), new StoreMap(4, 6)));
+        var shrunk = await Get(storeId);
+        Assert.Equal(new StoreMap(4, 6), shrunk.Map);
+        Assert.Equal([new Section(a, "A", new Box(1, 2, 3, 4))], shrunk.Sections);
+        await using var scope = _db.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<CheckmeDbContext>();
+        var removed = await context.Sections.AsNoTracking().SingleAsync(s => s.StoreId == storeId && s.Id == b);
+        Assert.Equal((null, null, null, null), (removed.BoxX, removed.BoxY, removed.BoxWidth, removed.BoxHeight));
+
+        await Apply(storeId, StoreOp.SetMap(Id()));
+        var cleared = await Get(storeId);
+        Assert.Null(cleared.Map);
+        Assert.Equal([new Section(a, "A")], cleared.Sections);
+    }
+
+    [Fact]
     public async Task Removed_section_ids_stay_used_across_requests()
     {
         var storeId = await NewStore();

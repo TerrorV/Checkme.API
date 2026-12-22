@@ -1,6 +1,6 @@
 # Stores - contract (part of API v2)
 
-Status: specified 2026-12-22 (PLAN.md D16); stores built by CM-080 (2026-12-22), the map (`map`, `box`, `setMap`, `setBox`, rule 7) follows with CM-081: until then those two op types are a `400` and no response carries the fields. Change only through a backlog task. Errors, limits, number and time formats, rate limiting and secrecy are those of [api-v2.md](api-v2.md). The machine-readable form is the same `openapi-v2.json`.
+Status: specified 2026-12-22 (PLAN.md D16); stores built by CM-080, the map (`map`, `box`, `setMap`, `setBox`, rule 7) by CM-081 (both 2026-12-22). Change only through a backlog task. Errors, limits, number and time formats, rate limiting and secrecy are those of [api-v2.md](api-v2.md). The machine-readable form is the same `openapi-v2.json`.
 
 A store is a document of its own, next to lists. Its GUID is its access secret; no endpoint lists or searches stores. A store never refers to a list and a list never refers to a store: which store is used for a list is chosen on the device. The list contract and InventoryService are therefore unchanged.
 
@@ -20,8 +20,8 @@ StoreOp   { opId, type: "renameStore",   name }                                /
         | { opId, type: "removeSection", sectionId }                           // its placements go too
         | { opId, type: "place",         name, barcode?, sectionId }
         | { opId, type: "unplace",       name }
-        | { opId, type: "setMap",        map? }                                // absent removes the map and every box   (CM-081)
-        | { opId, type: "setBox",        sectionId, box? }                     // absent clears                          (CM-081)
+        | { opId, type: "setMap",        map? }                                // absent removes the map and every box
+        | { opId, type: "setBox",        sectionId, box? }                     // absent clears
 StoreOpResult { opId, status: "applied" | "duplicate" | "noop" | "rejected",
                 reason?: "name_taken" | "not_found" | "store_full" | "no_map" | "out_of_bounds" }
 ```
@@ -42,9 +42,9 @@ There is no change feed and no event stream: a store is small and changes rarely
 
 1. Ops in a batch apply in order, in one transaction; each op that changes something raises `version` by one. An `opId` is applied at most once per store; a repeat returns the stored result (with its `reason`) as `duplicate`, even if the op would succeed now. An op that changes nothing is a `noop`, e.g. moving a section to where it is or before itself.
 2. Names are trimmed. Section names are unique per store, and placement names are unique per store, both ignoring case for all scripts (`Мляко` = `мляко`), as list item names are. A section name in use: `rejected`, `name_taken`. A section may change the case of its own name.
-3. `addSection` with a `sectionId` that exists, or existed: `duplicate`. Removal is final. An unknown or removed `sectionId` or `beforeSectionId`: `rejected`, `not_found`. When several reasons apply, the first of `not_found`, `name_taken`, `store_full` is given.
+3. `addSection` with a `sectionId` that exists, or existed: `duplicate`. Removal is final. An unknown or removed `sectionId` or `beforeSectionId`: `rejected`, `not_found`. When several reasons apply, the first of `not_found`, `name_taken`, `store_full`, `no_map`, `out_of_bounds` is given.
 4. `place` creates or replaces the placement with that name, which takes the spelling given last. An absent barcode keeps the one it has. A barcode belongs to one placement at most: giving it to another name takes it off the first, which stays where it is; that is one change (one version).
 5. `unplace` of an unknown name: `noop`.
 6. Lookup for a list item, done by the client: the placement with the item's barcode first, then the one with its name; otherwise the item is unsorted.
-7. `setMap` and `setBox` that would leave a box or the entrance outside the map: `rejected`, `out_of_bounds`. `setBox` with a box while there is no map: `rejected`, `no_map`. Boxes may overlap; the client warns.
+7. `setMap` and `setBox` that would leave a box or the entrance outside the map: `rejected`, `out_of_bounds`. `setBox` with a box while there is no map: `rejected`, `no_map`. Boxes may overlap; the client warns. `setMap` replaces the whole map, so without `entrance` it has none; the boxes stay. Clearing the map with all its boxes is one change (one version). A removed section takes its box along. A position outside the map, also a negative one, is `out_of_bounds`; a map size outside 4..40, a width or height below 1, or a missing number is a `400`.
 8. Limits: 100 sections and 2,000 placements per store (`rejected`, `store_full`). Removed sections do not count, and `place` on an existing name still works in a full store.

@@ -582,6 +582,54 @@
   },
   "components": {
     "schemas": {
+      "BoxDto": {
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "width": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CellDto": {
+        "required": [
+          "x",
+          "y"
+        ],
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ChangeDto": {
         "required": [
           "changeId",
@@ -774,6 +822,30 @@
           }
         }
       },
+      "MapDto": {
+        "required": [
+          "columns",
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "columns": {
+            "maximum": 40,
+            "minimum": 4,
+            "type": "integer",
+            "format": "int32"
+          },
+          "rows": {
+            "maximum": 40,
+            "minimum": 4,
+            "type": "integer",
+            "format": "int32"
+          },
+          "entrance": {
+            "$ref": "#/components/schemas/CellDto"
+          }
+        }
+      },
       "OpDto": {
         "required": [
           "opId",
@@ -959,6 +1031,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "box": {
+            "$ref": "#/components/schemas/BoxDto"
           }
         }
       },
@@ -994,6 +1069,9 @@
             "items": {
               "$ref": "#/components/schemas/PlacementDto"
             }
+          },
+          "map": {
+            "$ref": "#/components/schemas/MapDto"
           }
         }
       },
@@ -1025,6 +1103,12 @@
           "barcode": {
             "pattern": "^[0-9]{8,14}$",
             "type": "string"
+          },
+          "map": {
+            "$ref": "#/components/schemas/MapDto"
+          },
+          "box": {
+            "$ref": "#/components/schemas/BoxDto"
           }
         }
       },
@@ -1098,7 +1182,9 @@
           "moveSection",
           "removeSection",
           "place",
-          "unplace"
+          "unplace",
+          "setMap",
+          "setBox"
         ]
       },
       "Unit": {

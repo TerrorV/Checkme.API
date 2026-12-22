@@ -1,7 +1,28 @@
 namespace Checkme.BL.Domain;
 
 /// <summary>A section of a store (stores-v2.md Section). Its place in <see cref="Store.Sections"/> is the walking order.</summary>
-public sealed record Section(Guid Id, string Name);
+/// <param name="Id">Section id.</param>
+/// <param name="Name">Unique within the store, ignoring case.</param>
+/// <param name="Box">Where the section is on the map; null when it is not drawn. Only a store with a map has boxes.</param>
+public sealed record Section(Guid Id, string Name, Box? Box = null);
+
+/// <summary>The grid a store's layout is drawn on (stores-v2.md Map).</summary>
+public sealed record StoreMap(int Columns, int Rows, Cell? Entrance = null)
+{
+    /// <summary>Rule 7: whether the cell is on the grid.</summary>
+    public bool Contains(Cell cell) =>
+        cell.X >= 0 && cell.X < Columns && cell.Y >= 0 && cell.Y < Rows;
+
+    /// <summary>Rule 7: whether the whole box is on the grid. Subtracts, as adding could overflow.</summary>
+    public bool Contains(Box box) =>
+        box.X >= 0 && box.X <= Columns - box.Width && box.Y >= 0 && box.Y <= Rows - box.Height;
+}
+
+/// <summary>A grid cell, counted from 0 at the top left.</summary>
+public sealed record Cell(int X, int Y);
+
+/// <summary>The rectangle a section covers on the map, in grid cells (stores-v2.md Box).</summary>
+public sealed record Box(int X, int Y, int Width, int Height);
 
 /// <summary>Where a product is found (stores-v2.md Placement). The name identifies it within a store, ignoring case.</summary>
 public sealed record Placement(string Name, string? Barcode, Guid SectionId);
@@ -16,6 +37,8 @@ public enum StoreOpType
     RemoveSection,
     Place,
     Unplace,
+    SetMap,
+    SetBox,
 }
 
 /// <summary>Outcome of one store operation (stores-v2.md StoreOpResult.status).</summary>
@@ -38,6 +61,12 @@ public static class StoreOpReasons
 
     /// <summary>Rule 8: the store already holds the most sections or placements it may.</summary>
     public const string StoreFull = "store_full";
+
+    /// <summary>Rule 7: a box needs a map to be on.</summary>
+    public const string NoMap = "no_map";
+
+    /// <summary>Rule 7: a box or the entrance would be outside the map.</summary>
+    public const string OutOfBounds = "out_of_bounds";
 }
 
 /// <summary>
@@ -50,7 +79,9 @@ public sealed record StoreOp(
     Guid? SectionId = null,
     string? Name = null,
     Guid? BeforeSectionId = null,
-    string? Barcode = null)
+    string? Barcode = null,
+    StoreMap? Map = null,
+    Box? Box = null)
 {
     public static StoreOp RenameStore(Guid opId, string name) =>
         new(opId, StoreOpType.RenameStore, Name: name);
@@ -75,6 +106,14 @@ public sealed record StoreOp(
 
     public static StoreOp Unplace(Guid opId, string name) =>
         new(opId, StoreOpType.Unplace, Name: name);
+
+    /// <summary>Without <paramref name="map"/> the map and every box are removed.</summary>
+    public static StoreOp SetMap(Guid opId, StoreMap? map = null) =>
+        new(opId, StoreOpType.SetMap, Map: map);
+
+    /// <summary>Without <paramref name="box"/> the section is taken off the map.</summary>
+    public static StoreOp SetBox(Guid opId, Guid sectionId, Box? box = null) =>
+        new(opId, StoreOpType.SetBox, sectionId, Box: box);
 }
 
 /// <summary>Result of one store operation (stores-v2.md StoreOpResult).</summary>

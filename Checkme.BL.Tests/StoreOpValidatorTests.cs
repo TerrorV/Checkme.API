@@ -22,6 +22,11 @@ public sealed class StoreOpValidatorTests
             StoreOp.Place(Id(), "Milk", Id(), "00000000"),
             StoreOp.Place(Id(), "Milk", Id(), "12345678901234"),
             StoreOp.Unplace(Id(), "Milk"),
+            StoreOp.SetMap(Id()),
+            StoreOp.SetMap(Id(), new StoreMap(4, 40)),
+            StoreOp.SetMap(Id(), new StoreMap(40, 4, new Cell(-1, 99))), // rejected by rule 7, not malformed
+            StoreOp.SetBox(Id(), Id()),
+            StoreOp.SetBox(Id(), Id(), new Box(-1, 99, 1, 1000)),
         ];
 
         Assert.Empty(StoreOpValidator.Validate(ops));
@@ -58,6 +63,13 @@ public sealed class StoreOpValidatorTests
             StoreOp.Place(Id(), "Milk", Id(), "123456789012345"),
             StoreOp.Place(Id(), "Milk", Id(), "١٢٣٤٥٦٧٨"),
             new(Id(), StoreOpType.Unplace),
+            StoreOp.SetMap(Id(), new StoreMap(3, 10)),
+            StoreOp.SetMap(Id(), new StoreMap(41, 10)),
+            StoreOp.SetMap(Id(), new StoreMap(10, 3)),
+            StoreOp.SetMap(Id(), new StoreMap(10, 41)),
+            new(Id(), StoreOpType.SetBox),
+            StoreOp.SetBox(Id(), Id(), new Box(0, 0, 0, 1)),
+            StoreOp.SetBox(Id(), Id(), new Box(0, 0, 1, -1)),
             new(Id(), (StoreOpType)99),
             null!,
         ];

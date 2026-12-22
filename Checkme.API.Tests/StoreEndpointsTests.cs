@@ -219,6 +219,87 @@ public sealed class StoreEndpointsTests(CheckmeApiFactory factory) : IClassFixtu
         Assert.Equal("store_full", result.GetProperty("reason").GetString());
     }
 
+    // ---- the map (rule 7) ----
+
+    [Fact]
+    public async Task Map_and_boxes_are_returned_and_go_when_the_map_is_cleared()
+    {
+        var storeId = await CreateStore();
+        Guid dairy = Guid.NewGuid(), bakery = Guid.NewGuid();
+        await PostOpsOk(storeId,
+            AddSection(dairy, "Dairy"),
+            AddSection(bakery, "Bakery"),
+            new { opId = Guid.NewGuid(), type = "setMap", map = new { columns = 10, rows = 8, entrance = new { x = 9, y = 0 } } },
+            SetBox(dairy, 0, 6, 10, 2));
+
+        var drawn = await GetStore(storeId);
+
+        Assert.Equal(["id", "version", "name", "sections", "placements", "map"], drawn.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("""{"columns":10,"rows":8,"entrance":{"x":9,"y":0}}""", drawn.GetProperty("map").GetRawText());
+        Assert.Equal(
+            $$$"""[{"id":"{{{dairy}}}","name":"Dairy","box":{"x":0,"y":6,"width":10,"height":2}},{"id":"{{{bakery}}}","name":"Bakery"}]""",
+            drawn.GetProperty("sections").GetRawText());
+
+        await AssertResult(storeId, new { opId = Guid.NewGuid(), type = "setMap" }, "applied");
+
+        var cleared = await GetStore(storeId);
+        Assert.Equal(5, cleared.GetProperty("version").GetInt32());
+        Assert.False(cleared.TryGetProperty("map", out _));
+        Assert.All(cleared.GetProperty("sections").EnumerateArray(), s => Assert.False(s.TryGetProperty("box", out _)));
+        await AssertResult(storeId, new { opId = Guid.NewGuid(), type = "setMap" }, "noop");
+    }
+
+    [Fact]
+    public async Task Box_without_a_map_is_rejected_with_no_map()
+    {
+        var storeId = await CreateStore();
+        var dairy = Guid.NewGuid();
+        await PostOpsOk(storeId, AddSection(dairy, "Dairy"));
+
+        await AssertResult(storeId, SetBox(dairy, 0, 0, 1, 1), "rejected", "no_map");
+        await AssertResult(storeId, SetBox(Guid.NewGuid(), 0, 0, 1, 1), "rejected", "not_found");
+        await AssertResult(storeId, new { opId = Guid.NewGuid(), type = "setBox", sectionId = dairy }, "noop");
+    }
+
+    [Fact]
+    public async Task Box_entrance_and_smaller_map_are_rejected_with_out_of_bounds()
+    {
+        var storeId = await CreateStore();
+        var dairy = Guid.NewGuid();
+        await PostOpsOk(storeId, AddSection(dairy, "Dairy"), SetMap(10, 8), SetBox(dairy, 6, 6, 4, 2));
+        var before = (await GetStore(storeId)).GetRawText();
+
+        await AssertResult(storeId, SetBox(dairy, 7, 6, 4, 2), "rejected", "out_of_bounds");
+        await AssertResult(storeId, SetBox(dairy, -1, 0, 1, 1), "rejected", "out_of_bounds");
+        await AssertResult(
+            storeId,
+            new { opId = Guid.NewGuid(), type = "setMap", map = new { columns = 10, rows = 8, entrance = new { x = 10, y = 0 } } },
+            "rejected",
+            "out_of_bounds");
+        await AssertResult(storeId, SetMap(9, 8), "rejected", "out_of_bounds");
+
+        Assert.Equal(before, (await GetStore(storeId)).GetRawText());
+    }
+
+    [Fact]
+    public async Task Removing_a_section_removes_its_box_so_the_map_can_shrink()
+    {
+        var storeId = await CreateStore();
+        Guid dairy = Guid.NewGuid(), bakery = Guid.NewGuid();
+        await PostOpsOk(storeId,
+            AddSection(dairy, "Dairy"), AddSection(bakery, "Bakery"),
+            SetMap(10, 8), SetBox(dairy, 6, 6, 4, 2), SetBox(bakery, 0, 0, 2, 2));
+
+        await AssertResult(storeId, new { opId = Guid.NewGuid(), type = "removeSection", sectionId = dairy }, "applied");
+        await AssertResult(storeId, SetMap(4, 4), "applied");
+
+        var body = await GetStore(storeId);
+        Assert.Equal("""{"columns":4,"rows":4}""", body.GetProperty("map").GetRawText());
+        Assert.Equal(
+            $$$"""[{"id":"{{{bakery}}}","name":"Bakery","box":{"x":0,"y":0,"width":2,"height":2}}]""",
+            body.GetProperty("sections").GetRawText());
+    }
+
     public static TheoryData<string> MalformedBatches => new()
     {
         "",
@@ -231,7 +312,15 @@ public sealed class StoreEndpointsTests(CheckmeApiFactory factory) : IClassFixtu
         Batch("{\"opId\":\"" + Guid.NewGuid() + "\",\"name\":\"Shop\"}"),
         Batch("{\"type\":\"renameStore\",\"name\":\"Shop\"}"),
         Batch(Op("explode", "\"name\":\"Shop\"")),
-        Batch(Op("setMap", "\"map\":{\"columns\":10,\"rows\":10}")), // CM-081
+        Batch(Op("setMap", "\"map\":{}")),
+        Batch(Op("setMap", "\"map\":{\"columns\":10}")),
+        Batch(Op("setMap", "\"map\":{\"columns\":3,\"rows\":10}")),
+        Batch(Op("setMap", "\"map\":{\"columns\":10,\"rows\":41}")),
+        Batch(Op("setMap", "\"map\":{\"columns\":10.5,\"rows\":10}")),
+        Batch(Op("setMap", "\"map\":{\"columns\":10,\"rows\":10,\"entrance\":{\"x\":1}}")),
+        Batch(Op("setBox", "\"box\":{\"x\":0,\"y\":0,\"width\":1,\"height\":1}")),
+        Batch(Op("setBox", $"\"sectionId\":\"{Guid.NewGuid()}\",\"box\":{{\"x\":0,\"y\":0,\"width\":1}}")),
+        Batch(Op("setBox", $"\"sectionId\":\"{Guid.NewGuid()}\",\"box\":{{\"x\":0,\"y\":0,\"width\":0,\"height\":1}}")),
         Batch(Op("addSection", "\"name\":\"Dairy\"")),
         Batch(Op("addSection", $"\"sectionId\":\"{Guid.NewGuid()}\"")),
         Batch(Op("moveSection", $"\"sectionId\":\"{Guid.NewGuid()}\",\"beforeSectionId\":\"x\"")),
@@ -306,6 +395,31 @@ public sealed class StoreEndpointsTests(CheckmeApiFactory factory) : IClassFixtu
         using var response = await _client.PostAsJsonAsync("/api/v2/stores", new { name = "Shop" });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await ReadJson(response)).GetProperty("id").GetGuid();
+    }
+
+    private async Task<JsonElement> GetStore(Guid storeId)
+    {
+        using var response = await _client.GetAsync($"/api/v2/stores/{storeId}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await ReadJson(response);
+    }
+
+    private static object AddSection(Guid sectionId, string name) =>
+        new { opId = Guid.NewGuid(), type = "addSection", sectionId, name };
+
+    private static object SetMap(int columns, int rows) =>
+        new { opId = Guid.NewGuid(), type = "setMap", map = new { columns, rows } };
+
+    private static object SetBox(Guid sectionId, int x, int y, int width, int height) =>
+        new { opId = Guid.NewGuid(), type = "setBox", sectionId, box = new { x, y, width, height } };
+
+    /// <summary>Posts one op and checks its status and reason.</summary>
+    private async Task AssertResult(Guid storeId, object op, string status, string? reason = null)
+    {
+        var body = await PostOpsOk(storeId, op);
+        var result = Assert.Single(body.GetProperty("results").EnumerateArray().ToList());
+        Assert.Equal(status, result.GetProperty("status").GetString());
+        Assert.Equal(reason, result.TryGetProperty("reason", out var found) ? found.GetString() : null);
     }
 
     private Task<HttpResponseMessage> GetIfNoneMatch(Guid storeId, string header)

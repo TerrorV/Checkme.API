@@ -41,7 +41,7 @@ Settings come from `Checkme.API/appsettings.json`, then `appsettings.{Environmen
 | `Logging:Console:FormatterName` | `json` (Development: `simple`) | Console log format: one JSON object per line, UTC timestamps. |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | `Development` adds the developer CORS origins and plain-text logs. |
 
-Fixed limits (api-v2.md rule 10): request bodies over 256 KB get `413`; a list holds at most 2,000 live items (a further `add` is `rejected` with reason `list_full`); a store holds at most 100 sections and 2,000 placements (`store_full`). `GET .../changes?since=N` with `N` older than the oldest kept change gets `410`, and the client reloads the list.
+Fixed limits (api-v2.md rule 10): request bodies over 256 KB get `413`; a list holds at most 2,000 live items (a further `add` is `rejected` with reason `list_full`); a store holds at most 100 sections and 2,000 placements (`store_full`), and its map 4 to 40 columns and rows. `GET .../changes?since=N` with `N` older than the oldest kept change gets `410`, and the client reloads the list.
 
 ## Operations
 

@@ -2,13 +2,15 @@ namespace Checkme.BL.Domain;
 
 /// <summary>
 /// Shape checks from stores-v2.md that make a request malformed (HTTP 400): batch size, required fields per op type,
-/// name length, barcode format.
+/// name length, barcode format, map and box size.
 /// </summary>
 public static class StoreOpValidator
 {
     public const int MaxStoreNameLength = 100;
     public const int MaxSectionNameLength = 60;
     public const int MaxPlacementNameLength = OpValidator.MaxNameLength;
+    public const int MinMapSide = 4;
+    public const int MaxMapSide = 40;
 
     /// <summary>Returns one message per problem; empty when the batch is well formed.</summary>
     public static IReadOnlyList<string> Validate(IReadOnlyList<StoreOp> ops) => OpValidator.ValidateBatch(ops, ValidateOp);
@@ -29,7 +31,7 @@ public static class StoreOpValidator
             yield break;
         }
 
-        if (op.Type is not (StoreOpType.RenameStore or StoreOpType.Unplace)
+        if (op.Type is not (StoreOpType.RenameStore or StoreOpType.Unplace or StoreOpType.SetMap)
             && (op.SectionId is null || op.SectionId == Guid.Empty))
         {
             yield return "sectionId is required.";
@@ -56,7 +58,20 @@ public static class StoreOpValidator
         {
             yield return barcodeError;
         }
+
+        // A position outside the map is not malformed: rule 7 rejects it as out_of_bounds.
+        if (op.Type == StoreOpType.SetMap && op.Map is { } map && !(IsMapSide(map.Columns) && IsMapSide(map.Rows)))
+        {
+            yield return $"map must have {MinMapSide} to {MaxMapSide} columns and rows.";
+        }
+
+        if (op.Type == StoreOpType.SetBox && op.Box is { } box && (box.Width < 1 || box.Height < 1))
+        {
+            yield return "box must have a width and height of at least 1.";
+        }
     }
+
+    private static bool IsMapSide(int cells) => cells is >= MinMapSide and <= MaxMapSide;
 
     private static string? CheckName(string? name, int maxLength) =>
         name?.Trim().Length is >= 1 and var length && length <= maxLength

@@ -139,11 +139,62 @@ public static class StoreEndpoints
                 continue;
             }
 
+            // Fields that the op type does not use are ignored, whatever they hold.
+            StoreMap? map = null;
+            if (type == StoreOpType.SetMap && !TryToMap(dto.Map, out map))
+            {
+                errors.Add($"ops[{i}]: map needs columns and rows, and its entrance x and y.");
+                continue;
+            }
+
+            Box? box = null;
+            if (type == StoreOpType.SetBox && !TryToBox(dto.Box, out box))
+            {
+                errors.Add($"ops[{i}]: box needs x, y, width and height.");
+                continue;
+            }
+
             // A missing opId becomes Guid.Empty, which StoreOpValidator reports as required.
-            ops.Add(new StoreOp(dto.OpId ?? Guid.Empty, type, dto.SectionId, dto.Name, dto.BeforeSectionId, dto.Barcode));
+            ops.Add(new StoreOp(dto.OpId ?? Guid.Empty, type, dto.SectionId, dto.Name, dto.BeforeSectionId, dto.Barcode, map, box));
         }
 
         return (ops, errors);
+    }
+
+    /// <summary>False when a number is missing. An absent map is fine: it means that there is none.</summary>
+    private static bool TryToMap(MapDto? dto, out StoreMap? map)
+    {
+        map = null;
+        if (dto is null)
+        {
+            return true;
+        }
+
+        Cell? entrance = null;
+        if (dto.Entrance is { } cell)
+        {
+            if (cell is not { X: { } x, Y: { } y })
+            {
+                return false;
+            }
+
+            entrance = new Cell(x, y);
+        }
+
+        if (dto is not { Columns: { } columns, Rows: { } rows })
+        {
+            return false;
+        }
+
+        map = new StoreMap(columns, rows, entrance);
+        return true;
+    }
+
+    /// <summary>False when a number is missing. An absent box is fine: it means that there is none.</summary>
+    private static bool TryToBox(BoxDto? dto, out Box? box)
+    {
+        box = dto is { X: { } x, Y: { } y, Width: { } width, Height: { } height } ? new Box(x, y, width, height) : null;
+        return dto is null || box is not null;
     }
 
     private static EntityTagHeaderValue ETagOf(int version) =>
