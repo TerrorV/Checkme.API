@@ -36,8 +36,8 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Question: after reviewing the analysis, is file export/import of layouts enough for "community", or should live shared layouts (which need accounts) be planned?
 - Working assumption (community only): no sharing beyond a store's link.
 
-## Q-07 Recognition engine (INV-082)
-- Status: OPEN
+## Q-07 Recognition engine (now REC-007)
+- Status: PARTLY ANSWERED 2026-12-22. Owner: "in any case id extract this as a dedicated microservice"; asked about "byok"; to a new local repo with BYOK included: "yes do so". Open: an API key (entered privately) and 10 real photos for the trial.
 - Question: local model on the owner's Ollama host, or a hosted model (key given privately, cost per photo)? Also 10 real photos (items, receipts, carts) for the trial.
 - Working assumption: recognition is built and tested against the fake; the feature stays hidden.
 
