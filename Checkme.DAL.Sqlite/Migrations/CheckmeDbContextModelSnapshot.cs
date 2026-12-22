@@ -191,6 +191,119 @@ namespace Checkme.DAL.Sqlite.Migrations
                     b.ToTable("lists", (string)null);
                 });
 
+            modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.PlacementRow", b =>
+                {
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("store_id");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Barcode")
+                        .HasMaxLength(14)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("barcode");
+
+                    b.Property<Guid>("SectionId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("section_id");
+
+                    b.HasKey("StoreId", "Name");
+
+                    b.HasIndex("StoreId", "SectionId");
+
+                    b.ToTable("store_placements", (string)null);
+                });
+
+            modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.SectionRow", b =>
+                {
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("store_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("position");
+
+                    b.Property<bool>("Removed")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("removed");
+
+                    b.HasKey("StoreId", "Id");
+
+                    b.ToTable("store_sections", (string)null);
+                });
+
+            modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.StoreAppliedOpRow", b =>
+                {
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("store_id");
+
+                    b.Property<Guid>("OpId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("op_id");
+
+                    b.Property<DateTimeOffset>("AppliedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("applied_at");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("status");
+
+                    b.HasKey("StoreId", "OpId");
+
+                    b.ToTable("store_applied_ops", (string)null);
+                });
+
+            modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.StoreRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("stores", (string)null);
+                });
+
             modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.AppliedOpRow", b =>
                 {
                     b.HasOne("Checkme.DAL.Sqlite.Rows.ListRow", null)
@@ -214,6 +327,33 @@ namespace Checkme.DAL.Sqlite.Migrations
                     b.HasOne("Checkme.DAL.Sqlite.Rows.ListRow", null)
                         .WithMany()
                         .HasForeignKey("ListId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.PlacementRow", b =>
+                {
+                    b.HasOne("Checkme.DAL.Sqlite.Rows.SectionRow", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId", "SectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.SectionRow", b =>
+                {
+                    b.HasOne("Checkme.DAL.Sqlite.Rows.StoreRow", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.StoreAppliedOpRow", b =>
+                {
+                    b.HasOne("Checkme.DAL.Sqlite.Rows.StoreRow", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

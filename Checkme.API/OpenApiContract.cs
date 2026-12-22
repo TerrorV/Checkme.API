@@ -9,12 +9,13 @@ namespace Checkme.API;
 /// Shapes the generated OpenAPI document (<c>/openapi/v2.json</c>, committed as <c>docs/openapi-v2.json</c>) so it
 /// says what the API does (api-v2.md), for clients generated from it:
 /// <list type="bullet">
-/// <item>An optional field of a wire shape (a nullable member of a record in Contracts.cs) is not required and not
+/// <item>An optional field of a wire shape (a nullable member of a record in Contracts.cs or StoreContracts.cs) is not required and not
 /// <c>null</c>: responses leave absent fields out, and requests may leave them out. A nullable member that the
 /// API needs anyway carries <see cref="RequiredAttribute"/> and stays required.</item>
 /// <item>Every <c>/api/v2</c> operation lists the problem documents of the HTTP edge: <c>429</c>, and <c>413</c>
 /// where it takes a body.</item>
 /// <item>The event stream is described as <c>text/event-stream</c>.</item>
+/// <item>The <c>ETag</c> of a store is described on its <c>200</c> and <c>304</c>.</item>
 /// <item>The document carries no <c>servers</c> entry (it would name whichever host served it) and a title taken from <see cref="BrandingOptions"/>.</item>
 /// </list>
 /// </summary>
@@ -31,7 +32,7 @@ public static class OpenApiContract
                 {
                     Title = context.ApplicationServices.ServiceTitle(),
                     Version = "2",
-                    Description = "Shared checklists. The contract in prose is docs/api-v2.md.",
+                    Description = "Shared checklists and stores. The contract in prose is docs/api-v2.md and docs/stores-v2.md.",
                 };
                 document.Servers = [];
                 return Task.CompletedTask;
@@ -39,6 +40,7 @@ public static class OpenApiContract
             options.AddSchemaTransformer(OptionalFields);
             options.AddOperationTransformer(EdgeProblems);
             options.AddOperationTransformer(EventStream);
+            options.AddOperationTransformer(StoreETag);
             options.AddDocumentTransformer(NoNullInWireShapes);
         });
 
@@ -173,6 +175,30 @@ public static class OpenApiContract
                     },
                 },
             });
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The store's version travels as <c>ETag</c> too (stores-v2.md).</summary>
+    private static Task StoreETag(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken _)
+    {
+        if (operation.OperationId == "GetStore")
+        {
+            foreach (var status in new[] { "200", "304" })
+            {
+                if (operation.Responses?.TryGetValue(status, out var found) == true && found is OpenApiResponse response)
+                {
+                    response.Headers = new Dictionary<string, IOpenApiHeader>
+                    {
+                        ["ETag"] = new OpenApiHeader
+                        {
+                            Description = "The store's version in double quotes.",
+                            Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+                        },
+                    };
+                }
+            }
         }
 
         return Task.CompletedTask;

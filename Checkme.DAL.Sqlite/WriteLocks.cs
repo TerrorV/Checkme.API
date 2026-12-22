@@ -1,15 +1,21 @@
 namespace Checkme.DAL.Sqlite;
 
+/// <summary>Write locks per list id (api-v2.md rule 8). Register as a singleton.</summary>
+public sealed class ListWriteLocks : WriteLocks;
+
+/// <summary>Write locks per store id (stores-v2.md rule 1). Register as a singleton.</summary>
+public sealed class StoreWriteLocks : WriteLocks;
+
 /// <summary>
-/// One async lock per list id so writers to the same list run one after another in arrival order
-/// (rule 8). Entries are dropped when no writer holds or waits for them. Register as a singleton.
+/// One async lock per document id so writers to the same document run one after another in arrival order.
+/// Entries are dropped when no writer holds or waits for them.
 /// </summary>
-public sealed class ListWriteLocks
+public abstract class WriteLocks
 {
     private readonly Dictionary<Guid, Entry> _entries = [];
     private readonly Lock _gate = new();
 
-    /// <summary>Number of lists with a writer holding or waiting for the lock.</summary>
+    /// <summary>Number of documents with a writer holding or waiting for the lock.</summary>
     public int ActiveCount
     {
         get
@@ -21,16 +27,16 @@ public sealed class ListWriteLocks
         }
     }
 
-    /// <summary>Waits for the list's lock; dispose the result to release it.</summary>
-    public async Task<IDisposable> AcquireAsync(Guid listId, CancellationToken cancellationToken)
+    /// <summary>Waits for the document's lock; dispose the result to release it.</summary>
+    public async Task<IDisposable> AcquireAsync(Guid id, CancellationToken cancellationToken)
     {
         Entry entry;
         lock (_gate)
         {
-            if (!_entries.TryGetValue(listId, out entry!))
+            if (!_entries.TryGetValue(id, out entry!))
             {
                 entry = new Entry();
-                _entries.Add(listId, entry);
+                _entries.Add(id, entry);
             }
 
             entry.RefCount++;
@@ -42,20 +48,20 @@ public sealed class ListWriteLocks
         }
         catch
         {
-            Leave(listId, entry);
+            Leave(id, entry);
             throw;
         }
 
-        return new Releaser(this, listId, entry);
+        return new Releaser(this, id, entry);
     }
 
-    private void Leave(Guid listId, Entry entry)
+    private void Leave(Guid id, Entry entry)
     {
         lock (_gate)
         {
             if (--entry.RefCount == 0)
             {
-                _entries.Remove(listId);
+                _entries.Remove(id);
             }
         }
     }
@@ -67,7 +73,7 @@ public sealed class ListWriteLocks
         public int RefCount { get; set; }
     }
 
-    private sealed class Releaser(ListWriteLocks owner, Guid listId, Entry entry) : IDisposable
+    private sealed class Releaser(WriteLocks owner, Guid id, Entry entry) : IDisposable
     {
         private int _disposed;
 
@@ -76,7 +82,7 @@ public sealed class ListWriteLocks
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
                 entry.Semaphore.Release();
-                owner.Leave(listId, entry);
+                owner.Leave(id, entry);
             }
         }
     }

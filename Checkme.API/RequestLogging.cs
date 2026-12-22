@@ -5,7 +5,7 @@ namespace Checkme.API;
 /// <summary>
 /// One structured log entry per request (category <c>Checkme.API.Requests</c>): method, route template,
 /// status code, elapsed milliseconds and trace id. It deliberately leaves out everything that could carry list
-/// contents or grant access to a list: the raw path (list IDs act as access keys), the query string, headers
+/// contents or grant access to a list or store: the raw path (their IDs act as access keys), the query string, headers
 /// and bodies. Requests that match no endpoint are logged with the route <c>-</c>.
 /// </summary>
 public static partial class RequestLogging

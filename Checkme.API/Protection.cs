@@ -41,7 +41,7 @@ public static class Protection
     /// <summary>api-v2.md rule 10: request body 256 KB.</summary>
     public const long MaxRequestBodyBytes = 256 * 1024;
 
-    private static readonly string[] ExposedHeaders = ["Location", "Retry-After"];
+    private static readonly string[] ExposedHeaders = ["ETag", "Location", "Retry-After"];
 
     public static IServiceCollection AddCheckmeProtection(this IServiceCollection services, IConfiguration configuration)
     {

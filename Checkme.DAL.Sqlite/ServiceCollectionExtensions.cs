@@ -8,7 +8,8 @@ namespace Checkme.DAL.Sqlite;
 public static class ServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers <see cref="CheckmeDbContext"/> on SQLite and the <see cref="IListRepository"/> on top of it.
+    /// Registers <see cref="CheckmeDbContext"/> on SQLite, with the <see cref="IListRepository"/> and the
+    /// <see cref="IStoreRepository"/> on top of it.
     /// The connection string is resolved when the context is first created, so configuration overrides
     /// applied after registration (for example in tests) take effect. Change-log retention comes from
     /// <see cref="ChangeLogOptions"/> (default 1,000 changes per list); bind it with
@@ -24,7 +25,9 @@ public static class ServiceCollectionExtensions
             .Validate(o => o.MaxChangesPerList >= 1, "ChangeLog:MaxChangesPerList must be 1 or more.");
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<ListWriteLocks>();
+        services.TryAddSingleton<StoreWriteLocks>();
         services.TryAddScoped<IListRepository, ListRepository>();
+        services.TryAddScoped<IStoreRepository, StoreRepository>();
         return services;
     }
 

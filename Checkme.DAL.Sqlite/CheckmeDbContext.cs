@@ -5,7 +5,8 @@ namespace Checkme.DAL.Sqlite;
 
 /// <summary>
 /// EF Core context for the Checkme SQLite database: tables <c>lists</c>, <c>items</c>, <c>changes</c>
-/// and <c>applied_ops</c>. The schema is created and upgraded by migrations at startup
+/// and <c>applied_ops</c> for lists; <c>stores</c>, <c>store_sections</c>, <c>store_placements</c> and
+/// <c>store_applied_ops</c> for stores. The schema is created and upgraded by migrations at startup
 /// (<see cref="ServiceCollectionExtensions.MigrateCheckmeDatabaseAsync"/>).
 /// </summary>
 public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options) : DbContext(options)
@@ -17,6 +18,14 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
     public DbSet<ChangeRow> Changes => Set<ChangeRow>();
 
     public DbSet<AppliedOpRow> AppliedOps => Set<AppliedOpRow>();
+
+    public DbSet<StoreRow> Stores => Set<StoreRow>();
+
+    public DbSet<SectionRow> Sections => Set<SectionRow>();
+
+    public DbSet<PlacementRow> Placements => Set<PlacementRow>();
+
+    public DbSet<StoreAppliedOpRow> StoreAppliedOps => Set<StoreAppliedOpRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -75,6 +84,53 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
             e.Property(r => r.OpId).HasColumnName("op_id");
             e.Property(r => r.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
             e.Property(r => r.ItemId).HasColumnName("item_id");
+            e.Property(r => r.Reason).HasColumnName("reason").HasMaxLength(64);
+            e.Property(r => r.AppliedAt).HasColumnName("applied_at");
+        });
+
+        modelBuilder.Entity<StoreRow>(e =>
+        {
+            e.ToTable("stores");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Id).HasColumnName("id");
+            e.Property(r => r.Version).HasColumnName("version").IsConcurrencyToken();
+            e.Property(r => r.Name).HasColumnName("name").HasMaxLength(100);
+            e.Property(r => r.CreatedAt).HasColumnName("created_at");
+        });
+
+        // No unique index on the position, nor on a placement's barcode: a batch may swap two of them, and SQLite
+        // checks uniqueness row by row. The domain keeps both unique.
+        modelBuilder.Entity<SectionRow>(e =>
+        {
+            e.ToTable("store_sections");
+            e.HasKey(r => new { r.StoreId, r.Id });
+            e.HasOne<StoreRow>().WithMany().HasForeignKey(r => r.StoreId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(r => r.StoreId).HasColumnName("store_id");
+            e.Property(r => r.Id).HasColumnName("id");
+            e.Property(r => r.Position).HasColumnName("position");
+            e.Property(r => r.Name).HasColumnName("name").HasMaxLength(60);
+            e.Property(r => r.Removed).HasColumnName("removed");
+        });
+
+        modelBuilder.Entity<PlacementRow>(e =>
+        {
+            e.ToTable("store_placements");
+            e.HasKey(r => new { r.StoreId, r.Name });
+            e.HasOne<SectionRow>().WithMany().HasForeignKey(r => new { r.StoreId, r.SectionId }).OnDelete(DeleteBehavior.Cascade);
+            e.Property(r => r.StoreId).HasColumnName("store_id");
+            e.Property(r => r.Name).HasColumnName("name").HasMaxLength(200);
+            e.Property(r => r.Barcode).HasColumnName("barcode").HasMaxLength(14);
+            e.Property(r => r.SectionId).HasColumnName("section_id");
+        });
+
+        modelBuilder.Entity<StoreAppliedOpRow>(e =>
+        {
+            e.ToTable("store_applied_ops");
+            e.HasKey(r => new { r.StoreId, r.OpId });
+            e.HasOne<StoreRow>().WithMany().HasForeignKey(r => r.StoreId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(r => r.StoreId).HasColumnName("store_id");
+            e.Property(r => r.OpId).HasColumnName("op_id");
+            e.Property(r => r.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
             e.Property(r => r.Reason).HasColumnName("reason").HasMaxLength(64);
             e.Property(r => r.AppliedAt).HasColumnName("applied_at");
         });

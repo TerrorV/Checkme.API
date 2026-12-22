@@ -54,6 +54,7 @@ app.UseCheckmeProtection();
 app.MapOpenApi(); // /openapi/v2.json
 app.MapHealthChecks("/health", Branding.HealthOutput());
 app.MapListEndpoints();
+app.MapStoreEndpoints();
 
 app.LogCheckmeBanner();
 

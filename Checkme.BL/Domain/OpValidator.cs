@@ -15,7 +15,11 @@ public static class OpValidator
     public const int MaxBarcodeLength = 14;
 
     /// <summary>Returns one message per problem; empty when the batch is well formed.</summary>
-    public static IReadOnlyList<string> Validate(IReadOnlyList<Op> ops)
+    public static IReadOnlyList<string> Validate(IReadOnlyList<Op> ops) => ValidateBatch(ops, ValidateOp);
+
+    /// <summary>The checks shared with store ops: batch size, no missing op, and <paramref name="validateOp"/> for each.</summary>
+    internal static IReadOnlyList<string> ValidateBatch<T>(IReadOnlyList<T> ops, Func<T, IEnumerable<string>> validateOp)
+        where T : class
     {
         ArgumentNullException.ThrowIfNull(ops);
         var errors = new System.Collections.Generic.List<string>();
@@ -33,7 +37,7 @@ public static class OpValidator
                 continue;
             }
 
-            foreach (var error in ValidateOp(op))
+            foreach (var error in validateOp(op))
             {
                 errors.Add($"ops[{i}]: {error}");
             }
@@ -96,13 +100,18 @@ public static class OpValidator
             }
         }
 
-        if (op.Type is OpType.Add or OpType.SetBarcode && op.Barcode is { } barcode && !IsBarcode(barcode))
+        if (op.Type is OpType.Add or OpType.SetBarcode && op.Barcode is { } barcode && CheckBarcode(barcode) is { } barcodeError)
         {
-            yield return $"barcode must have {MinBarcodeLength} to {MaxBarcodeLength} digits and nothing else.";
+            yield return barcodeError;
         }
     }
 
-    /// <summary>ASCII digits only, not trimmed. The check digit is not verified: shops print their own codes.</summary>
-    private static bool IsBarcode(string value) =>
-        value.Length is >= MinBarcodeLength and <= MaxBarcodeLength && value.All(char.IsAsciiDigit);
+    /// <summary>
+    /// The problem with a barcode, or null when it is well formed. ASCII digits only, not trimmed. The check digit is
+    /// not verified: shops print their own codes.
+    /// </summary>
+    internal static string? CheckBarcode(string value) =>
+        value.Length is >= MinBarcodeLength and <= MaxBarcodeLength && value.All(char.IsAsciiDigit)
+            ? null
+            : $"barcode must have {MinBarcodeLength} to {MaxBarcodeLength} digits and nothing else.";
 }

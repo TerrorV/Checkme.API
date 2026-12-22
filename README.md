@@ -1,6 +1,6 @@
 # Checkme.API
 
-Shared-checklist API, v2 (rebuild in progress). Plan: [docs/PLAN.md](docs/PLAN.md). Contract: [docs/api-v2.md](docs/api-v2.md). Work queue: [docs/BACKLOG.md](docs/BACKLOG.md).
+Shared-checklist API, v2 (rebuild in progress). Plan: [docs/PLAN.md](docs/PLAN.md). Contract: [docs/api-v2.md](docs/api-v2.md), stores in [docs/stores-v2.md](docs/stores-v2.md). Work queue: [docs/BACKLOG.md](docs/BACKLOG.md).
 
 Requires the .NET 10 SDK. Persistence is a single SQLite file.
 
@@ -10,8 +10,8 @@ Requires the .NET 10 SDK. Persistence is a single SQLite file.
 | --- | --- |
 | `Checkme.API` | ASP.NET Core minimal hosting: endpoints, problem details, OpenAPI, `/health` |
 | `Checkme.BL`, `Checkme.BL.Abstract` | Domain logic and its types (pure code, no I/O) |
-| `Checkme.DAL.Abstract` | Persistence interfaces (`IListRepository`) |
-| `Checkme.DAL.Sqlite` | EF Core + SQLite implementation: tables `lists`, `items`, `changes`, `applied_ops`; migrations in `Migrations/` |
+| `Checkme.DAL.Abstract` | Persistence interfaces (`IListRepository`, `IStoreRepository`) |
+| `Checkme.DAL.Sqlite` | EF Core + SQLite implementation: tables `lists`, `items`, `changes`, `applied_ops` and `stores`, `store_sections`, `store_placements`, `store_applied_ops`; migrations in `Migrations/` |
 | `Checkme.Gateway` | Local stack origin (YARP): serves the built client, forwards `/api/v2`, `/health`, `/openapi` to Checkme.API and `/inventory` to InventoryService |
 | `Checkme.BL.Tests`, `Checkme.DAL.Sqlite.Tests`, `Checkme.API.Tests`, `Checkme.Gateway.Tests` | xUnit tests (domain; repository on a temp SQLite file; in-memory API host; gateway against loopback upstreams) |
 
@@ -41,11 +41,11 @@ Settings come from `Checkme.API/appsettings.json`, then `appsettings.{Environmen
 | `Logging:Console:FormatterName` | `json` (Development: `simple`) | Console log format: one JSON object per line, UTC timestamps. |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | `Development` adds the developer CORS origins and plain-text logs. |
 
-Fixed limits (api-v2.md rule 10): request bodies over 256 KB get `413`; a list holds at most 2,000 live items (a further `add` is `rejected` with reason `list_full`). `GET .../changes?since=N` with `N` older than the oldest kept change gets `410`, and the client reloads the list.
+Fixed limits (api-v2.md rule 10): request bodies over 256 KB get `413`; a list holds at most 2,000 live items (a further `add` is `rejected` with reason `list_full`); a store holds at most 100 sections and 2,000 placements (`store_full`). `GET .../changes?since=N` with `N` older than the oldest kept change gets `410`, and the client reloads the list.
 
 ## Operations
 
-- **Request log**: one entry per request when it completes (an event stream logs when it closes), category `Checkme.API.Requests`, with the fields `Method`, `Route` (the route template such as `/api/v2/lists/{listId:guid}/ops`, or `-` when nothing matched), `StatusCode`, `ElapsedMs` and `TraceId`. It never holds the raw path or query (list IDs grant access to a list), headers, bodies or item names. Raise `Logging:LogLevel:Checkme.API.Requests` to `Warning` to silence it.
+- **Request log**: one entry per request when it completes (an event stream logs when it closes), category `Checkme.API.Requests`, with the fields `Method`, `Route` (the route template such as `/api/v2/lists/{listId:guid}/ops`, or `-` when nothing matched), `StatusCode`, `ElapsedMs` and `TraceId`. It never holds the raw path or query (list and store IDs grant access), headers, bodies or item names. Raise `Logging:LogLevel:Checkme.API.Requests` to `Warning` to silence it.
 - **Backup**: committed writes can sit in `checkme.db-wal` until a checkpoint, so never copy `checkme.db` alone while the app runs. Copy `checkme.db`, `checkme.db-wal` and `checkme.db-shm` together with the app stopped, or take a consistent copy online with `sqlite3 checkme.db "VACUUM INTO '/backup/checkme.db'"` (or the SQLite backup API).
 - **Health**: `GET /health` is `200` with `{"status":"Healthy","service":"Checkme API"}` when the database can be written and `503` with status `Unhealthy` otherwise (for example a read-only file or directory, or a missing directory). The probe takes the write lock, creates a table and rolls back, so it keeps nothing. After making a read-only database file writable again, restart the app: SQLite keeps using the read-only handle it already opened. `/health` reports what a connection can do: with connection pooling (the default) the pooled connection keeps its open file handles and `-wal`/`-shm`, so a permission change while the app runs may show neither in writes nor in `/health` until the connection is reopened (restart).
 
@@ -58,6 +58,7 @@ procedure. Runbook: [docs/local-stack.md](docs/local-stack.md).
 ## Endpoints
 
 - `POST /api/v2/lists`, `GET /api/v2/lists/{listId}`, `POST /api/v2/lists/{listId}/ops`, `GET /api/v2/lists/{listId}/changes?since=N` - see [docs/api-v2.md](docs/api-v2.md). Errors are RFC 7807 problem documents; malformed input is `400` with an `errors` map.
+- `POST /api/v2/stores`, `GET /api/v2/stores/{storeId}` (with `ETag`), `POST /api/v2/stores/{storeId}/ops` - see [docs/stores-v2.md](docs/stores-v2.md).
 - `GET /health` - `200` when the database is reachable and writable, `503` otherwise (see Operations).
 - `GET /openapi/v2.json` - OpenAPI document, committed as `docs/openapi-v2.json` (a test fails when they differ; regenerate with `CHECKME_UPDATE_OPENAPI=1 dotnet test --filter OpenApiDocumentTests`).
 

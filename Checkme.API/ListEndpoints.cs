@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Checkme.BL.Domain;
 using Checkme.DAL.Abstract;
 using Microsoft.AspNetCore.Http.HttpResults;
+using static Checkme.API.Problems;
 
 namespace Checkme.API;
 
@@ -190,9 +191,4 @@ public static class ListEndpoints
             statusCode: StatusCodes.Status404NotFound,
             title: "List not found.",
             detail: $"There is no list with id {listId}.");
-
-    private static ValidationProblem Invalid(string field, params string[] errors) =>
-        TypedResults.ValidationProblem(
-            new Dictionary<string, string[]> { [field] = errors },
-            title: "The request is malformed.");
 }
