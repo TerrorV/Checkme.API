@@ -12,6 +12,7 @@
 #   scripts/stack.sh restore DIR        stop, replace the databases from a backup folder, start
 #   scripts/stack.sh smoke [BASE_URL]   Check-me's Playwright e2e test (CM-037) against the running stack
 #
+# The client is built for the brand CHECKME_BRAND (a folder brand/<name>/ in Check-me; default domako).
 # Stack folder: $CHECKME_STACK_DIR (default ~/checkme-stack). Settings: $CHECKME_STACK_DIR/config/stack.env,
 # created from deploy/local/stack.env.sample. Nothing here talks to production.
 set -euo pipefail
@@ -56,7 +57,7 @@ load_config() {
   CHECKME_RATE_WINDOW="${CHECKME_RATE_WINDOW:-00:01:00}"
   CHECKME_MAX_CHANGES="${CHECKME_MAX_CHANGES:-1000}"
   BACKUP_KEEP="${BACKUP_KEEP:-14}"
-  CHECKME_PRODUCT_NAME="${CHECKME_PRODUCT_NAME:-Checkme}"
+  CHECKME_BRAND="${CHECKME_BRAND:-domako}"
   CHECKME_API_DIR="${CHECKME_API_DIR:-$repo}"
   CHECKME_API_REF="${CHECKME_API_REF:-HEAD}"
   CHECKME_CLIENT_DIR="${CHECKME_CLIENT_DIR:-$(dirname "$repo")/Check-me}"
@@ -117,7 +118,24 @@ wait_until() { # description url expected-code-regex service
   die "$1 did not answer $3 on $2 within 60 s (last: $code)"
 }
 
+build_info() { # key; its value in the running build's BUILD_INFO, empty when that build has none
+  [[ -f "$stack/app/BUILD_INFO" ]] || return 0
+  sed -n "s/^$1=//p" "$stack/app/BUILD_INFO"
+}
+
 # ---- build ----
+
+check_brand() { # client-dir name revision; a brand is a folder brand/<name>/ of the client (CM-070)
+  local file name names=() known=0
+  for file in "$1"/brand/*/brand.json; do
+    [[ -f "$file" ]] || continue
+    name="$(basename "$(dirname "$file")")"
+    names+=("$name")
+    [[ "$name" == "$2" ]] && known=1
+  done
+  [[ $known == 1 ]] \
+    || die "unknown brand CHECKME_BRAND=$2: the client at $3 has no folder brand/$2 (brands: ${names[*]:-none})"
+}
 
 export_source() { # git-dir ref dest; prints the commit. Ref WORKTREE: the working tree (tracked + untracked, not ignored)
   mkdir -p "$3"
@@ -137,13 +155,15 @@ publish() { # project.csproj out
 
 cmd_build() {
   load_config
-  local build="$stack/build" next="$stack/app.next" api_sha client_sha inv_sha
-  rm -rf "$build" "$next"
-  mkdir -p "$build" "$next"
+  # Built inside $build and moved to app.next when complete, so the next start never takes a failed build into use.
+  local build="$stack/build" next="$stack/build/app" api_sha client_sha inv_sha product_name
+  rm -rf "$build"
+  mkdir -p "$next"
 
   say "export sources"
   api_sha="$(export_source "$CHECKME_API_DIR" "$CHECKME_API_REF" "$build/checkme-api")"
   client_sha="$(export_source "$CHECKME_CLIENT_DIR" "$CHECKME_CLIENT_REF" "$build/client")"
+  check_brand "$build/client" "$CHECKME_BRAND" "$client_sha"
   inv_sha="$(export_source "$INVENTORY_DIR" "$INVENTORY_REF" "$build/inventory")"
 
   say "publish Checkme.API ($api_sha)"
@@ -153,27 +173,34 @@ cmd_build() {
   say "publish InventoryService ($inv_sha)"
   publish "$build/inventory/InventoryService/InventoryService.csproj" "$next/inventory"
 
-  say "build client ($client_sha)"
+  say "build client ($client_sha), brand $CHECKME_BRAND"
   (
     cd "$build/client"
     npm ci --no-audit --no-fund --loglevel=error
     # Empty VITE_API_BASE: the client calls its own origin (overrides .env.production's production URL).
-    VITE_API_BASE='' node node_modules/vite/bin/vite.js build --outDir "$next/client" --emptyOutDir --logLevel warn
+    BRAND="$CHECKME_BRAND" VITE_API_BASE='' \
+      node node_modules/vite/bin/vite.js build --outDir "$next/client" --emptyOutDir --logLevel warn
+    node scripts/check-brand.mjs "$next/client" "$CHECKME_BRAND"
   )
   [[ -f "$next/client/index.html" ]] || die "the client build produced no index.html"
   if grep -rqs 'azurewebsites' "$next/client"; then
     die "the client build still points at the production API"
   fi
 
+  product_name="$(node -p 'JSON.parse(fs.readFileSync(process.argv[1], "utf8")).name' "$build/client/brand/$CHECKME_BRAND/brand.json")"
   cat >"$next/BUILD_INFO" <<EOF
 built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 checkme_api=$api_sha ($CHECKME_API_DIR @ $CHECKME_API_REF)
 client=$client_sha ($CHECKME_CLIENT_DIR @ $CHECKME_CLIENT_REF)
 inventory=$inv_sha ($INVENTORY_DIR @ $INVENTORY_REF)
+brand=$CHECKME_BRAND
+product_name=$product_name
 EOF
+  rm -rf "$stack/app.next"
+  mv "$next" "$stack/app.next"
   rm -rf "$build"
-  say "built into $next (taken into use by the next start)"
-  cat "$next/BUILD_INFO"
+  say "built into $stack/app.next (taken into use by the next start)"
+  cat "$stack/app.next/BUILD_INFO"
 }
 
 # ---- start / stop ----
@@ -206,6 +233,10 @@ cmd_start() {
   local app="$stack/app"
   [[ -x "$app/checkme-api/Checkme.API" ]] || die "nothing built yet: run scripts/stack.sh build"
 
+  # The services go by the name of the brand that was built. Empty (a build from before CM-075): their own defaults.
+  local product_name
+  product_name="$(build_info product_name)"
+
   port_free 127.0.0.1 "$CHECKME_PORT" || die "port $CHECKME_PORT (CHECKME_PORT) is in use"
   port_free 127.0.0.1 "$INVENTORY_PORT" || die "port $INVENTORY_PORT (INVENTORY_PORT) is in use"
   port_free "$STACK_BIND" "$STACK_PORT" || die "port $STACK_PORT (STACK_PORT) is in use"
@@ -213,7 +244,7 @@ cmd_start() {
   say "start checkme-api on 127.0.0.1:$CHECKME_PORT"
   ASPNETCORE_ENVIRONMENT=Production \
   ASPNETCORE_URLS="http://127.0.0.1:$CHECKME_PORT" \
-  Branding__ProductName="$CHECKME_PRODUCT_NAME" \
+  Branding__ProductName="${CHECKME_PRODUCT_NAME:-$product_name}" \
   ConnectionStrings__Checkme="Data Source=$data/checkme.db" \
   ForwardedHeaders__Enabled=true \
   RateLimiting__PermitLimit="$CHECKME_RATE_LIMIT" \
@@ -225,6 +256,7 @@ cmd_start() {
   say "start inventory on 127.0.0.1:$INVENTORY_PORT"
   ASPNETCORE_ENVIRONMENT=Production \
   ASPNETCORE_URLS="http://127.0.0.1:$INVENTORY_PORT" \
+  Branding__ProductName="${INVENTORY_PRODUCT_NAME:-$product_name}" \
   ConnectionStrings__Inventory="Data Source=$data/inventory.db" \
   Access__ApiKey="$INVENTORY_API_KEY" \
     launch inventory "$app/inventory" "$app/inventory/InventoryService"
@@ -349,23 +381,33 @@ cmd_restore() {
 
 # ---- smoke ----
 
+check_routes() { # origin
+  [[ "$(http_code "$1/gateway/health")" == 200 ]] || die "$1/gateway/health does not answer 200"
+  [[ "$(http_code "$1/health")" == 200 ]] || die "$1/health (Checkme.API) does not answer 200"
+  [[ "$(http_code "$1/inventory/api/Items")" == 401 ]] || die "$1/inventory/api/Items without a key is not 401"
+  local code
+  code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "X-Api-Key: $INVENTORY_API_KEY" "$1/inventory/api/Items")"
+  [[ "$code" == 200 ]] || die "$1/inventory/api/Items with the key answered $code"
+  echo "health and inventory routes on $1: OK"
+}
+
 cmd_smoke() {
   load_config
-  local base="${1:-http://$(hostname_for_urls):$STACK_PORT}" client
+  # The browser runs on this node and uses loopback: the camera and the service worker, which the tests need,
+  # work on plain HTTP only there. The network origin gets the route checks.
+  local base="${1:-http://127.0.0.1:$STACK_PORT}" client brand
   client="$(cd "$CHECKME_CLIENT_DIR" && pwd)"
   [[ -d "$client/node_modules/@playwright/test" ]] || die "$client has no node_modules: run npm ci there first"
 
-  say "smoke against $base"
-  [[ "$(http_code "$base/gateway/health")" == 200 ]] || die "$base/gateway/health does not answer 200"
-  [[ "$(http_code "$base/health")" == 200 ]] || die "$base/health (Checkme.API) does not answer 200"
-  [[ "$(http_code "$base/inventory/api/Items")" == 401 ]] || die "$base/inventory/api/Items without a key is not 401"
-  local code
-  code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "X-Api-Key: $INVENTORY_API_KEY" "$base/inventory/api/Items")"
-  [[ "$code" == 200 ]] || die "$base/inventory/api/Items with the key answered $code"
-  echo "health and inventory routes: OK"
+  # The tests expect the name and features of the brand that was built, whatever stack.env says by now.
+  brand="$(build_info brand)"
+  brand="${brand:-default}" # a build from before CM-075
+  say "smoke against $base, brand $brand"
+  [[ -n "${1:-}" ]] || check_routes "http://$(hostname_for_urls):$STACK_PORT"
+  check_routes "$base"
 
   # The test is read from the Check-me checkout (its working tree) and run with its installed Playwright.
-  CHECKME_E2E_BASE_URL="$base" CHECKME_E2E_OUTPUT_DIR="$stack/smoke-results" \
+  BRAND="$brand" CHECKME_E2E_BASE_URL="$base" CHECKME_E2E_OUTPUT_DIR="$stack/smoke-results" \
     node "$client/node_modules/@playwright/test/cli.js" test --config "$client/playwright.config.ts"
   say "smoke: OK"
 }
@@ -380,5 +422,5 @@ case "${1:-}" in
   backup) cmd_backup ;;
   restore) shift; cmd_restore "$@" ;;
   smoke) shift; cmd_smoke "$@" ;;
-  *) sed -n '2,15p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
 esac

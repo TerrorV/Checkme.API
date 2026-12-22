@@ -25,8 +25,9 @@ browser / Playwright container
 - Cache headers: `/assets/*` (fingerprinted by Vite) `public, max-age=31536000, immutable`; everything else,
   including `index.html` and the service worker, `no-cache`, so a new build reaches browsers.
 - The origin is plain HTTP and not `localhost`, so browsers treat it as an insecure context: no service worker
-  (the PWA install and offline start of CM-035 need HTTPS or localhost). The app itself works; the e2e smoke
-  below runs against this origin.
+  (the PWA install and offline start of CM-035 need HTTPS or localhost) and no camera for the scanner. The rest of
+  the app works. The e2e smoke below needs both, so its browser uses `http://127.0.0.1:STACK_PORT` on the node.
+- Which client is built is the brand (see Brand): by default the home brand `domako`, so the stack shows Domako.
 
 ## Commands
 
@@ -34,14 +35,14 @@ All from the Checkme.API checkout; nothing needs root or system packages (.NET S
 
 | Command | What it does |
 | --- | --- |
-| `scripts/stack.sh build` | Exports each repo with `git archive` (default `HEAD`; `CHECKME_API_REF=WORKTREE` takes this working tree), publishes Checkme.API, Checkme.Gateway and InventoryService **self-contained** (`linux-x64`, no runtime needed), builds the client with `npm ci` + Vite, all into `app.next/`. The checkouts get no build output. |
+| `scripts/stack.sh build` | Exports each repo with `git archive` (default `HEAD`; `CHECKME_API_REF=WORKTREE` takes this working tree), publishes Checkme.API, Checkme.Gateway and InventoryService **self-contained** (`linux-x64`, no runtime needed), builds the client of `CHECKME_BRAND` with `npm ci` + Vite, all into `app.next/`. The checkouts get no build output; a build that fails leaves `app.next/` and the running stack as they were. |
 | `scripts/stack.sh start` | Takes `app.next/` into use (the previous build is kept in `app.prev/`), starts the three processes detached (`setsid`), waits for `/health` through the gateway. |
 | `scripts/stack.sh stop` | Stops gateway, InventoryService, Checkme.API (TERM, KILL after 15 s). A clean stop checkpoints the SQLite `-wal` files. |
 | `scripts/stack.sh restart` / `up` | Stop + start / build + stop + start. |
 | `scripts/stack.sh status` | Processes, health through the gateway, build info. Exit 3 when a process is down. |
 | `scripts/stack.sh backup` | Online copy of both databases into `backups/<UTC time>/` (see Backup). |
 | `scripts/stack.sh restore DIR` | Restore from a backup folder (see Restore). |
-| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, then Check-me's Playwright e2e test (CM-037: two browsers on one list, offline add arrives once) against the running stack; default base `http://openclaw-engineering:STACK_PORT`. Needs `npm ci` done in the Check-me checkout. |
+| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses the second. The tests come from the Check-me checkout's working tree. The lists they make stay in the database. Needs `npm ci` done in the Check-me checkout. |
 
 The processes do not restart by themselves and do not survive a container restart: run `scripts/stack.sh start`
 again.
@@ -52,11 +53,11 @@ again.
 
 | Path | Content |
 | --- | --- |
-| `config/stack.env` | Settings, created from `deploy/local/stack.env.sample` (ports, rate limit, backups kept, source repos and revisions). No secrets. |
+| `config/stack.env` | Settings, created from `deploy/local/stack.env.sample` (ports, brand, rate limit, backups kept, source repos and revisions). No secrets. |
 | `config/secrets.env` | `INVENTORY_API_KEY`, generated on first use, mode 600. Never commit or paste it. |
 | `app/checkme-api/`, `app/inventory/`, `app/gateway/` | Self-contained publish output; each process runs with its folder as working directory. |
 | `app/client/` | Built client (Vite `dist/`). |
-| `app/BUILD_INFO` | Build time and the commit of each repo. |
+| `app/BUILD_INFO` | Build time, the commit of each repo, the brand (`brand`) and its product name (`product_name`). |
 | `app.next/`, `app.prev/` | Build waiting for the next start; the build before the current one. |
 | `data/checkme.db`, `data/inventory.db` (+ `-wal`, `-shm`) | The databases (WAL mode). Folder mode 700. |
 | `backups/<yyyymmddThhmmssZ>/{checkme,inventory}.db` | Backups, newest `BACKUP_KEEP` (14) kept. |
@@ -74,11 +75,33 @@ the environment wins over the file. The script passes settings to the apps as en
 
 | App | Settings |
 | --- | --- |
-| Checkme.API | `ASPNETCORE_URLS=http://127.0.0.1:CHECKME_PORT`, `Branding__ProductName=CHECKME_PRODUCT_NAME`, `ConnectionStrings__Checkme=Data Source=data/checkme.db`, `ForwardedHeaders__Enabled=true`, `RateLimiting__PermitLimit`, `RateLimiting__Window`, `ChangeLog__MaxChangesPerList` (README "Configuration") |
-| InventoryService | `ASPNETCORE_URLS=http://127.0.0.1:INVENTORY_PORT`, `ConnectionStrings__Inventory=Data Source=data/inventory.db`, `Access__ApiKey` from `secrets.env` |
+| Checkme.API | `ASPNETCORE_URLS=http://127.0.0.1:CHECKME_PORT`, `Branding__ProductName` (`CHECKME_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Checkme=Data Source=data/checkme.db`, `ForwardedHeaders__Enabled=true`, `RateLimiting__PermitLimit`, `RateLimiting__Window`, `ChangeLog__MaxChangesPerList` (README "Configuration") |
+| InventoryService | `ASPNETCORE_URLS=http://127.0.0.1:INVENTORY_PORT`, `Branding__ProductName` (`INVENTORY_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Inventory=Data Source=data/inventory.db`, `Access__ApiKey` from `secrets.env` |
 | Checkme.Gateway | `ASPNETCORE_URLS=http://STACK_BIND:STACK_PORT`, `Gateway__ClientRoot=app/client`, `ReverseProxy__Clusters__checkme__Destinations__local__Address`, `ReverseProxy__Clusters__inventory__Destinations__local__Address` (routes in `Checkme.Gateway/appsettings.json`) |
 
 All run with `ASPNETCORE_ENVIRONMENT=Production`. No CORS origin is configured: client and APIs share the origin.
+
+## Brand
+
+`CHECKME_BRAND` in `config/stack.env` names the brand the client is built for: a folder `brand/<name>/` in the
+Check-me repo at `CHECKME_CLIENT_REF` (that repo's README, "Brands"). Unset or empty means `domako`, the home brand
+(PLAN.md D17), also in a `stack.env` from before this setting existed. A name without a folder stops the build
+before anything is published, and lists the brands there are:
+
+```
+stack: unknown brand CHECKME_BRAND=nope: the client at 83bd35a... has no folder brand/nope (brands: default domako sample)
+```
+
+Checkme.API and InventoryService go by the brand's `name` (`/health` answers `Domako API`), unless
+`CHECKME_PRODUCT_NAME` or `INVENTORY_PRODUCT_NAME` is set. A `stack.env` copied from an older sample may still
+contain `CHECKME_PRODUCT_NAME=Checkme`; remove that line to let the name follow. The names come from the build in
+use, not from `stack.env`, so a changed `CHECKME_BRAND` does nothing until the next `scripts/stack.sh up`.
+
+**Back to the default brand:** set `CHECKME_BRAND=default` in `config/stack.env` and run `scripts/stack.sh up`. The
+client is then the plain Check-me app and both services are called `Check-me`; for the names from before brands, also
+set `CHECKME_PRODUCT_NAME=Checkme` and `INVENTORY_PRODUCT_NAME=Inventory`. To return, set `CHECKME_BRAND=domako` and
+run `up` again. The brand changes no data: the databases, the lists' links and what browsers keep are the same in
+every brand. A browser may show the old tab icon for a while, because it caches `favicon.ico` by itself.
 
 ## Run a second branded instance
 
@@ -90,15 +113,14 @@ in its own folder:
 - **Own origin:** its own `STACK_PORT` (a different port is a different origin to the browser, so local copies
   stay apart), and its own `CHECKME_PORT` and `INVENTORY_PORT`, because the first stack holds the defaults.
 - **Own client build:** `build` writes the client into that folder. `CHECKME_CLIENT_DIR` / `CHECKME_CLIENT_REF`
-  choose what it is built from. The API setting does not rename the client: its name, icons and colours come
-  from the client's brand file (CM-070, not built yet), so until then point these at a branded revision or keep
-  the default client.
+  choose what it is built from and `CHECKME_BRAND` picks the brand folder in it, which gives the client its name,
+  icons, colours and features, and both services their name (see Brand).
 
 ```
 export CHECKME_STACK_DIR=~/brand-stack
 mkdir -p "$CHECKME_STACK_DIR/config"
 cp deploy/local/stack.env.sample "$CHECKME_STACK_DIR/config/stack.env"
-# in that stack.env: CHECKME_PRODUCT_NAME=Listly, STACK_PORT=8580, CHECKME_PORT=5580, INVENTORY_PORT=5581
+# in that stack.env: CHECKME_BRAND=listly (a folder brand/listly/ in Check-me, name "Listly"), STACK_PORT=8580, CHECKME_PORT=5580, INVENTORY_PORT=5581
 scripts/stack.sh up
 curl -s http://127.0.0.1:8580/health      # {"status":"Healthy","service":"Listly API"}
 ```
