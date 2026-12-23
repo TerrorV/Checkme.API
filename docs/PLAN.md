@@ -55,6 +55,7 @@ Out of scope: accounts and login, native apps, file attachments.
 | D17 | **Home brand (owner 2026-12-22: "surprize me").** The owner's own build is the brand `domako`: name Domako (from Bulgarian домакин, householder; reads the same in all three languages), deep teal with warm amber, dark mode, every feature on. The default brand stays Check-me. The local stack builds `domako`. The name was not checked for trademarks; do that before selling anything under it. | The owner is the first brand; the same code serves business customers. |
 | D18 | **Languages (owner 2026-12-22: "localization is a must").** English, Bulgarian and Spanish in every brand. The language is the user's choice, else the browser's, else the brand's `language`. Texts live in typed catalogues in the client, split so a switched-off feature leaves no text in the build. APIs stay English: the client words errors from status and fields. User data is never translated. | New screens are written in all three languages from the start, so this comes before the store screens. |
 | D19 | **Recognition is its own service with bring your own key (owner 2026-12-22).** RecognitionService (own local repo) holds the engines and the key; the app reaches it only through InventoryService. The key is entered in the app by whoever holds the admin key. Its decisions: that repo's docs/PLAN.md. | Each business pays its own provider; the browser never keeps or reads back a key. |
+| D20 | **Share by QR code (owner 2026-12-23: "initially i intended to share list via perhaps a qr code scanned from the app"; "Yes add to backlog").** A list's share link is also shown as a QR code, and the app can scan such a code to open the list; the same for a store. The code holds the share link and nothing else, so D7 is unchanged: whoever can see the code can edit the list. Scanning takes only the ID from the code and opens it on this origin; the app never navigates to a scanned address. | Joining a household list without typing or sending a link; no accounts, no API change. |
 
 ## Milestones
 
@@ -75,6 +76,7 @@ Sizes: S = 0.5d, M = 1.5d. Estimates compare options; they are not commitments.
 | M10 Store sections | CM-080, CM-082, CM-083 | API + Client | Items on a list show grouped by section in walking order, also offline; a second device opens the same store by link | 5d |
 | M11 Store map | CM-081, CM-084, CM-085 | API + Client | A map drawn on a phone-sized screen highlights the sections that still hold outstanding items | 3.5d |
 | M12 Recognition service | CM-086, CM-087 (with REC-001..007, INV-092) | API + Client | A key entered in the app makes the photo button appear; photos are answered through RecognitionService | 3d |
+| M13 Share by QR code | CM-088..090 | Client | One phone shows a list's code, a second one scans it in the app and both see the same list; the same for a store | 2d |
 
 The Client track can start CM-030 as soon as CM-001 is done and needs CM-016 from CM-032 on. M4 needs InventoryService M2-M4 for the matching screens.
 
