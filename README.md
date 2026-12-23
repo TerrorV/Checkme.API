@@ -55,6 +55,8 @@ Fixed limits (api-v2.md rule 10): request bodies over 256 KB get `413`; a list h
 Engineering node (`Checkme.Gateway`, http://openclaw-engineering:8480), and RecognitionService behind InventoryService,
 with online SQLite backups and a restore procedure. Runbook: [docs/local-stack.md](docs/local-stack.md).
 
+The same stack also runs on a test phone (Termux), deployed with `scripts/phone-deploy.sh`: [docs/phone-stack.md](docs/phone-stack.md).
+
 ## Endpoints
 
 - `POST /api/v2/lists`, `GET /api/v2/lists/{listId}`, `POST /api/v2/lists/{listId}/ops`, `GET /api/v2/lists/{listId}/changes?since=N` - see [docs/api-v2.md](docs/api-v2.md). Errors are RFC 7807 problem documents; malformed input is `400` with an `errors` map.
