@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Local stack on the Engineering node (CM-051, PLAN.md D9): Checkme.API, InventoryService and the built
-# Check-me client on one origin, served by Checkme.Gateway. Runbook: docs/local-stack.md.
+# Check-me client on one origin, served by Checkme.Gateway, plus RecognitionService, which only
+# InventoryService can reach (PLAN.md D19). Runbook: docs/local-stack.md.
 #
-#   scripts/stack.sh build              publish all three (self-contained) into $CHECKME_STACK_DIR/app.next
+#   scripts/stack.sh build              publish everything (self-contained) into $CHECKME_STACK_DIR/app.next
 #   scripts/stack.sh start              start the stack (takes app.next into use first, if there is one)
 #   scripts/stack.sh stop               stop it
 #   scripts/stack.sh restart            stop, then start
 #   scripts/stack.sh up                 build, then restart
 #   scripts/stack.sh status             processes, health, build info
-#   scripts/stack.sh backup             online copy of both databases into backups/<UTC time>/
-#   scripts/stack.sh restore DIR        stop, replace the databases from a backup folder, start
+#   scripts/stack.sh backup             online copy of the databases into backups/<UTC time>/, key ring into backups-keyring/
+#   scripts/stack.sh restore DIR        stop, replace databases and key ring from a backup, start
 #   scripts/stack.sh smoke [BASE_URL]   Check-me's Playwright e2e test (CM-037) against the running stack
 #
 # The client is built for the brand CHECKME_BRAND (a folder brand/<name>/ in Check-me; default domako).
@@ -24,23 +25,34 @@ data="$stack/data"
 run="$stack/run"
 logs="$stack/logs"
 backups="$stack/backups"
+keyring_backups="$stack/backups-keyring" # not in $backups: whoever has database and key ring has the engine keys
+recognition_data="$data/recognition"
+keyring="$data/recognition-keys" # RecognitionService refuses a key ring in or below its database's folder
 rid="linux-x64"
-services=(checkme-api inventory gateway) # start order; stopped in reverse
+services=(checkme-api recognition inventory gateway) # start order; stopped in reverse
 
 die() { echo "stack: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
 
+ensure_secret() { # name description; adds a generated value to secrets.env unless the file has a line for it
+  local file="$config/secrets.env"
+  [[ -f "$file" ]] && grep -qE "^[[:space:]]*$1=" "$file" && return 0
+  # A last line without a line end must not swallow the new one.
+  [[ ! -s "$file" || -z "$(tail -c 1 "$file")" ]] || echo >>"$file"
+  (umask 077 && printf '%s=%s\n' "$1" "$(python3 -c 'import secrets;print(secrets.token_hex(24))')" >>"$file")
+  say "generated $2 ($1) in $file"
+}
+
 load_config() {
-  mkdir -p "$config" "$data" "$run" "$logs" "$backups"
-  chmod 700 "$config" "$data" "$backups"
+  mkdir -p "$config" "$data" "$run" "$logs" "$backups" "$keyring_backups" "$recognition_data" "$keyring"
+  chmod 700 "$config" "$data" "$backups" "$keyring_backups" "$recognition_data" "$keyring"
   if [[ ! -f "$config/stack.env" ]]; then
     cp "$repo/deploy/local/stack.env.sample" "$config/stack.env"
     say "created $config/stack.env from deploy/local/stack.env.sample"
   fi
-  if [[ ! -f "$config/secrets.env" ]]; then
-    (umask 077 && printf 'INVENTORY_API_KEY=%s\n' "$(python3 -c 'import secrets;print(secrets.token_hex(24))')" >"$config/secrets.env")
-    say "generated the InventoryService API key in $config/secrets.env"
-  fi
+  ensure_secret INVENTORY_API_KEY "the InventoryService API key"
+  ensure_secret RECOGNITION_SERVICE_KEY "InventoryService's key for RecognitionService"
+  ensure_secret RECOGNITION_ADMIN_KEY "the admin key of photo recognition"
   # Values already in the environment win over the file.
   local name value line
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -53,6 +65,7 @@ load_config() {
   STACK_PORT="${STACK_PORT:-8480}"
   CHECKME_PORT="${CHECKME_PORT:-5480}"
   INVENTORY_PORT="${INVENTORY_PORT:-5481}"
+  RECOGNITION_PORT="${RECOGNITION_PORT:-5482}"
   CHECKME_RATE_LIMIT="${CHECKME_RATE_LIMIT:-300}"
   CHECKME_RATE_WINDOW="${CHECKME_RATE_WINDOW:-00:01:00}"
   CHECKME_MAX_CHANGES="${CHECKME_MAX_CHANGES:-1000}"
@@ -64,7 +77,11 @@ load_config() {
   CHECKME_CLIENT_REF="${CHECKME_CLIENT_REF:-HEAD}"
   INVENTORY_DIR="${INVENTORY_DIR:-$(dirname "$repo")/InventoryService}"
   INVENTORY_REF="${INVENTORY_REF:-HEAD}"
-  [[ -n "${INVENTORY_API_KEY:-}" ]] || die "INVENTORY_API_KEY is empty in $config/secrets.env"
+  RECOGNITION_DIR="${RECOGNITION_DIR:-$(dirname "$repo")/RecognitionService}"
+  RECOGNITION_REF="${RECOGNITION_REF:-HEAD}"
+  for name in INVENTORY_API_KEY RECOGNITION_SERVICE_KEY RECOGNITION_ADMIN_KEY; do
+    [[ -n "${!name:-}" ]] || die "$name is empty in $config/secrets.env"
+  done
 }
 
 pid_of() { # service -> pid if running
@@ -156,7 +173,7 @@ publish() { # project.csproj out
 cmd_build() {
   load_config
   # Built inside $build and moved to app.next when complete, so the next start never takes a failed build into use.
-  local build="$stack/build" next="$stack/build/app" api_sha client_sha inv_sha product_name
+  local build="$stack/build" next="$stack/build/app" api_sha client_sha inv_sha rec_sha product_name
   rm -rf "$build"
   mkdir -p "$next"
 
@@ -165,6 +182,7 @@ cmd_build() {
   client_sha="$(export_source "$CHECKME_CLIENT_DIR" "$CHECKME_CLIENT_REF" "$build/client")"
   check_brand "$build/client" "$CHECKME_BRAND" "$client_sha"
   inv_sha="$(export_source "$INVENTORY_DIR" "$INVENTORY_REF" "$build/inventory")"
+  rec_sha="$(export_source "$RECOGNITION_DIR" "$RECOGNITION_REF" "$build/recognition")"
 
   say "publish Checkme.API ($api_sha)"
   publish "$build/checkme-api/Checkme.API/Checkme.API.csproj" "$next/checkme-api"
@@ -172,6 +190,8 @@ cmd_build() {
   publish "$build/checkme-api/Checkme.Gateway/Checkme.Gateway.csproj" "$next/gateway"
   say "publish InventoryService ($inv_sha)"
   publish "$build/inventory/InventoryService/InventoryService.csproj" "$next/inventory"
+  say "publish RecognitionService ($rec_sha)"
+  publish "$build/recognition/RecognitionService/RecognitionService.csproj" "$next/recognition"
 
   say "build client ($client_sha), brand $CHECKME_BRAND"
   (
@@ -193,6 +213,7 @@ built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 checkme_api=$api_sha ($CHECKME_API_DIR @ $CHECKME_API_REF)
 client=$client_sha ($CHECKME_CLIENT_DIR @ $CHECKME_CLIENT_REF)
 inventory=$inv_sha ($INVENTORY_DIR @ $INVENTORY_REF)
+recognition=$rec_sha ($RECOGNITION_DIR @ $RECOGNITION_REF)
 brand=$CHECKME_BRAND
 product_name=$product_name
 EOF
@@ -232,6 +253,8 @@ cmd_start() {
   fi
   local app="$stack/app"
   [[ -x "$app/checkme-api/Checkme.API" ]] || die "nothing built yet: run scripts/stack.sh build"
+  [[ -x "$app/recognition/RecognitionService" ]] \
+    || die "the build in $app is from before CM-086 and has no RecognitionService: run scripts/stack.sh up"
 
   # The services go by the name of the brand that was built. Empty (a build from before CM-075): their own defaults.
   local product_name
@@ -239,6 +262,7 @@ cmd_start() {
 
   port_free 127.0.0.1 "$CHECKME_PORT" || die "port $CHECKME_PORT (CHECKME_PORT) is in use"
   port_free 127.0.0.1 "$INVENTORY_PORT" || die "port $INVENTORY_PORT (INVENTORY_PORT) is in use"
+  port_free 127.0.0.1 "$RECOGNITION_PORT" || die "port $RECOGNITION_PORT (RECOGNITION_PORT) is in use"
   port_free "$STACK_BIND" "$STACK_PORT" || die "port $STACK_PORT (STACK_PORT) is in use"
 
   say "start checkme-api on 127.0.0.1:$CHECKME_PORT"
@@ -253,12 +277,30 @@ cmd_start() {
     launch checkme-api "$app/checkme-api" "$app/checkme-api/Checkme.API"
   wait_until checkme-api "http://127.0.0.1:$CHECKME_PORT/health" 200 checkme-api
 
+  # The engines on offer, without a key: the sample for Claude until somebody edits the copy.
+  if [[ ! -f "$config/recognition.json" ]]; then
+    cp "$app/recognition/samples/claude.json" "$config/recognition.json"
+    say "created $config/recognition.json (engines of photo recognition) from RecognitionService's samples/claude.json"
+  fi
+  cp "$config/recognition.json" "$app/recognition/appsettings.Production.json"
+  say "start recognition on 127.0.0.1:$RECOGNITION_PORT"
+  # --urls and not ASPNETCORE_URLS: the "Urls" of a settings file would win over the variable.
+  ASPNETCORE_ENVIRONMENT=Production \
+  ConnectionStrings__Recognition="Data Source=$recognition_data/recognition.db" \
+  KeyRing__Folder="$keyring" \
+  Access__ServiceKeys__inventory="$RECOGNITION_SERVICE_KEY" \
+  Access__AdminKey="$RECOGNITION_ADMIN_KEY" \
+    launch recognition "$app/recognition" "$app/recognition/RecognitionService" --urls "http://127.0.0.1:$RECOGNITION_PORT"
+  wait_until recognition "http://127.0.0.1:$RECOGNITION_PORT/health" 200 recognition
+
   say "start inventory on 127.0.0.1:$INVENTORY_PORT"
   ASPNETCORE_ENVIRONMENT=Production \
   ASPNETCORE_URLS="http://127.0.0.1:$INVENTORY_PORT" \
   Branding__ProductName="${INVENTORY_PRODUCT_NAME:-$product_name}" \
   ConnectionStrings__Inventory="Data Source=$data/inventory.db" \
   Access__ApiKey="$INVENTORY_API_KEY" \
+  Recognition__ServiceUrl="http://127.0.0.1:$RECOGNITION_PORT" \
+  Recognition__ServiceKey="$RECOGNITION_SERVICE_KEY" \
     launch inventory "$app/inventory" "$app/inventory/InventoryService"
   # No health endpoint yet: any answer (401 without the key) means it is up.
   wait_until inventory "http://127.0.0.1:$INVENTORY_PORT/api/Items" '[1-5][0-9][0-9]' inventory
@@ -303,6 +345,11 @@ cmd_stop() {
   [[ $stopped == 1 ]] || say "not running"
 }
 
+recognition_status() { # RecognitionService's own answer: {"ready":...,"modes":[...],"reason":...}; empty when it gives none
+  # The key goes through a pipe, not the command line, which other users of the machine can read.
+  curl -sf -m 5 -H @<(printf 'X-Api-Key: %s\n' "$RECOGNITION_SERVICE_KEY") "http://127.0.0.1:$RECOGNITION_PORT/v1/status" 2>/dev/null || true
+}
+
 cmd_status() {
   load_config
   local s pid rc=0
@@ -318,8 +365,11 @@ cmd_status() {
   echo "gateway $url/gateway/health: $(http_code "$url/gateway/health")"
   echo "checkme $url/health: $(http_code "$url/health")"
   echo "inventory $url/inventory/api/Items (no key, expect 401): $(http_code "$url/inventory/api/Items")"
+  echo "recognition http://127.0.0.1:$RECOGNITION_PORT/health (this machine only): $(http_code "http://127.0.0.1:$RECOGNITION_PORT/health")"
+  echo "photo recognition: $(recognition_status)"
   echo "origin: http://$(hostname_for_urls):$STACK_PORT  data: $data  logs: $logs"
   echo "inventory API key: $config/secrets.env (INVENTORY_API_KEY)"
+  echo "admin key of photo recognition: $config/secrets.env (RECOGNITION_ADMIN_KEY)"
   [[ -f "$stack/app/BUILD_INFO" ]] && sed 's/^/build: /' "$stack/app/BUILD_INFO"
   [[ -d "$stack/app.next" ]] && echo "a newer build waits in app.next (taken into use by the next start)"
   return $rc
@@ -327,53 +377,97 @@ cmd_status() {
 
 # ---- backup / restore ----
 
-databases=(checkme inventory)
+databases=(checkme inventory recognition)
+
+db_path() { # database -> its live file
+  if [[ "$1" == recognition ]]; then echo "$recognition_data/recognition.db"; else echo "$data/$1.db"; fi
+}
+
+backup_keyring() { # name; the key ring as $keyring_backups/<name>.tar
+  local file="$keyring_backups/$1.tar"
+  # *.tmp: a key that is being written right now; it is renamed when complete.
+  (umask 077 && tar -C "$data" --exclude='*.tmp' -cf "$file.partial" "$(basename "$keyring")")
+  mv -- "$file.partial" "$file"
+}
+
+check_keyring() { # file; is it a readable archive of nothing but the key ring folder?
+  local names
+  names="$(tar -tf "$1")" && [[ -n "$names" ]] && ! grep -qvE "^$(basename "$keyring")/[^/]*$" <<<"$names"
+}
 
 cmd_backup() {
   load_config
-  local dest db found=0
-  dest="$backups/$(date -u +%Y%m%dT%H%M%SZ)"
+  local dest db live name found=0
+  name="$(date -u +%Y%m%dT%H%M%SZ)"
+  dest="$backups/$name"
   for db in "${databases[@]}"; do
-    [[ -f "$data/$db.db" ]] || { echo "stack: no $data/$db.db yet; skipped" >&2; continue; }
-    python3 "$repo/scripts/sqlite-backup.py" backup "$data/$db.db" "$dest/$db.db"
+    live="$(db_path "$db")"
+    [[ -f "$live" ]] || { echo "stack: no $live yet; skipped" >&2; continue; }
+    python3 "$repo/scripts/sqlite-backup.py" backup "$live" "$dest/$db.db"
     found=1
   done
   [[ $found == 1 ]] || die "nothing to back up in $data"
   chmod 700 "$dest"
   say "backup in $dest"
+  if [[ -f "$dest/recognition.db" ]]; then
+    # After the database, so that it has the key of every engine key in the copy.
+    backup_keyring "$name"
+    say "key ring of recognition.db in $keyring_backups/$name.tar; copy it elsewhere than $dest"
+  fi
   # Keep the newest BACKUP_KEEP folders.
   local old
   while IFS= read -r old; do
-    rm -rf -- "$old"
+    rm -rf -- "$old" "$keyring_backups/$(basename "$old").tar"
     say "deleted old backup $old"
   done < <(find "$backups" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort -r | tail -n +"$((BACKUP_KEEP + 1))")
 }
 
 cmd_restore() {
   load_config
-  local from="${1:-}" db was_running=0 aside
+  local from="${1:-}" db live f was_running=0 aside keys="" restore=()
   [[ -n "$from" && -d "$from" ]] || die "usage: scripts/stack.sh restore <backup folder, e.g. $backups/20261214T120000Z>"
   from="$(cd "$from" && pwd)"
   for db in "${databases[@]}"; do
+    if [[ ! -f "$from/$db.db" && "$db" == recognition ]]; then
+      echo "stack: $from has no recognition.db (a backup from before CM-086); the settings of photo recognition stay as they are" >&2
+      continue
+    fi
     [[ -f "$from/$db.db" ]] || die "$from/$db.db is missing"
     python3 "$repo/scripts/sqlite-backup.py" check "$from/$db.db" || die "$from/$db.db failed its check; nothing changed"
+    restore+=("$db")
   done
+  if [[ -f "$from/recognition.db" ]]; then
+    keys="$keyring_backups/$(basename "$from").tar"
+    if [[ -f "$keys" ]]; then
+      check_keyring "$keys" || die "$keys is not a copy of the key ring; nothing changed"
+    else
+      echo "stack: no $keys; the present key ring stays. If photo recognition then says no_key, enter the engine keys again" >&2
+      keys=""
+    fi
+  fi
   if running_any; then
     was_running=1
     cmd_stop
   fi
   aside="$data/pre-restore-$(date -u +%Y%m%dT%H%M%SZ)"
   mkdir -p "$aside"
-  for db in "${databases[@]}"; do
+  chmod 700 "$aside"
+  for db in "${restore[@]}"; do
+    live="$(db_path "$db")"
     # The -wal and -shm files belong to the old database: move them with it, or SQLite would replay them.
-    for f in "$data/$db.db" "$data/$db.db-wal" "$data/$db.db-shm"; do
+    for f in "$live" "$live-wal" "$live-shm"; do
       [[ -e "$f" ]] && mv -- "$f" "$aside/"
     done
-    cp -- "$from/$db.db" "$data/$db.db.restoring"
-    chmod 600 "$data/$db.db.restoring"
-    mv -- "$data/$db.db.restoring" "$data/$db.db"
+    cp -- "$from/$db.db" "$live.restoring"
+    chmod 600 "$live.restoring"
+    mv -- "$live.restoring" "$live"
   done
-  say "restored from $from; the replaced databases are in $aside"
+  if [[ -n "$keys" ]]; then
+    mv -- "$keyring" "$aside/"
+    (umask 077 && tar -C "$data" -xf "$keys")
+    chmod 700 "$keyring"
+  fi
+  say "restored from $from${keys:+ and $keys}; what was replaced is in $aside"
   if [[ $was_running == 1 ]]; then
     cmd_start
   fi
@@ -391,6 +485,19 @@ check_routes() { # origin
   echo "health and inventory routes on $1: OK"
 }
 
+check_recognition() { # origin; the app is told what RecognitionService says, and nobody else can reach that service
+  local status told host
+  status="$(recognition_status | python3 -c 'import json,sys; print(json.load(sys.stdin)["ready"])' 2>/dev/null)" \
+    || die "RecognitionService does not answer on 127.0.0.1:$RECOGNITION_PORT"
+  told="$(curl -sf -m 5 -H @<(printf 'X-Api-Key: %s\n' "$INVENTORY_API_KEY") "$1/inventory/api/capabilities" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["recognition"])' 2>/dev/null)" || die "$1/inventory/api/capabilities does not answer"
+  [[ "$told" == "$status" ]] || die "capabilities.recognition is $told, but RecognitionService's ready is $status"
+  host="$(hostname_for_urls)"
+  [[ "$(http_code "http://$host:$RECOGNITION_PORT/health")" == 000 ]] \
+    || die "port $RECOGNITION_PORT answers on $host; RecognitionService must listen on 127.0.0.1 only"
+  echo "photo recognition: OK (capabilities.recognition: $told)"
+}
+
 cmd_smoke() {
   load_config
   # The browser runs on this node and uses loopback: the camera and the service worker, which the tests need,
@@ -405,6 +512,7 @@ cmd_smoke() {
   say "smoke against $base, brand $brand"
   [[ -n "${1:-}" ]] || check_routes "http://$(hostname_for_urls):$STACK_PORT"
   check_routes "$base"
+  check_recognition "$base"
 
   # The test is read from the Check-me checkout (its working tree) and run with its installed Playwright.
   BRAND="$brand" CHECKME_E2E_BASE_URL="$base" CHECKME_E2E_OUTPUT_DIR="$stack/smoke-results" \
@@ -422,5 +530,5 @@ case "${1:-}" in
   backup) cmd_backup ;;
   restore) shift; cmd_restore "$@" ;;
   smoke) shift; cmd_smoke "$@" ;;
-  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,18p' "$0" >&2; exit 2 ;;
 esac

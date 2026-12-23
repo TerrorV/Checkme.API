@@ -2,7 +2,7 @@
 
 PLAN.md D9: until production hosting is decided (CM-053), the whole platform runs on the Engineering node:
 Checkme.API, InventoryService and the built Check-me client, on **one origin**, with SQLite on local disk and
-online backups. nginx and caddy are not installed, so the origin is a small .NET gateway in this repo
+online backups. RecognitionService (PLAN.md D19) runs beside them, for InventoryService only. nginx and caddy are not installed, so the origin is a small .NET gateway in this repo
 (`Checkme.Gateway`, YARP).
 
 ```
@@ -12,6 +12,7 @@ browser / Playwright container
   Checkme.Gateway ---- /                  built client (app/client), app shell for other GET paths
         |  -------- /api/v2/**, /health, /openapi/**   -> Checkme.API      127.0.0.1:CHECKME_PORT (5480)
         |  -------- /inventory/**  (prefix removed)    -> InventoryService 127.0.0.1:INVENTORY_PORT (5481)
+        |                                                       `--> RecognitionService 127.0.0.1:RECOGNITION_PORT (5482)
         `  -------- /gateway/health                       the gateway itself
 ```
 
@@ -20,6 +21,8 @@ browser / Playwright container
 - The client is built with an empty `VITE_API_BASE`, so it calls its own origin; the build fails if it still
   mentions the production host. In the client's inventory settings (CM-040) the InventoryService URL is
   `http://openclaw-engineering:8480/inventory` and the key is `INVENTORY_API_KEY` from `config/secrets.env`.
+- RecognitionService listens on loopback and the gateway has no route to it. The app reaches it through
+  `/inventory/api/recognition...` (see Photo recognition).
 - Checkme.API runs with `ForwardedHeaders:Enabled=true`: it takes the client IP from the gateway's
   `X-Forwarded-For` (trusted from loopback only), so the rate limit still counts per browser, not per gateway.
 - Cache headers: `/assets/*` (fingerprinted by Vite) `public, max-age=31536000, immutable`; everything else,
@@ -35,14 +38,14 @@ All from the Checkme.API checkout; nothing needs root or system packages (.NET S
 
 | Command | What it does |
 | --- | --- |
-| `scripts/stack.sh build` | Exports each repo with `git archive` (default `HEAD`; `CHECKME_API_REF=WORKTREE` takes this working tree), publishes Checkme.API, Checkme.Gateway and InventoryService **self-contained** (`linux-x64`, no runtime needed), builds the client of `CHECKME_BRAND` with `npm ci` + Vite, all into `app.next/`. The checkouts get no build output; a build that fails leaves `app.next/` and the running stack as they were. |
-| `scripts/stack.sh start` | Takes `app.next/` into use (the previous build is kept in `app.prev/`), starts the three processes detached (`setsid`), waits for `/health` through the gateway. |
-| `scripts/stack.sh stop` | Stops gateway, InventoryService, Checkme.API (TERM, KILL after 15 s). A clean stop checkpoints the SQLite `-wal` files. |
+| `scripts/stack.sh build` | Exports each repo with `git archive` (default `HEAD`; `CHECKME_API_REF=WORKTREE` takes this working tree), publishes Checkme.API, Checkme.Gateway, InventoryService and RecognitionService **self-contained** (`linux-x64`, no runtime needed), builds the client of `CHECKME_BRAND` with `npm ci` + Vite, all into `app.next/`. The checkouts get no build output; a build that fails leaves `app.next/` and the running stack as they were. |
+| `scripts/stack.sh start` | Takes `app.next/` into use (the previous build is kept in `app.prev/`), starts the four processes detached (`setsid`), waits for the health of each and for `/health` through the gateway. A build from before CM-086 has no RecognitionService and does not start: run `up`. |
+| `scripts/stack.sh stop` | Stops gateway, InventoryService, RecognitionService, Checkme.API (TERM, KILL after 15 s). A clean stop checkpoints the SQLite `-wal` files. |
 | `scripts/stack.sh restart` / `up` | Stop + start / build + stop + start. |
-| `scripts/stack.sh status` | Processes, health through the gateway, build info. Exit 3 when a process is down. |
-| `scripts/stack.sh backup` | Online copy of both databases into `backups/<UTC time>/` (see Backup). |
+| `scripts/stack.sh status` | Processes, health, whether photo recognition is ready (`no_key`: no API key entered yet), build info. Exit 3 when a process is down. |
+| `scripts/stack.sh backup` | Online copy of the three databases into `backups/<UTC time>/`, and of the key ring into `backups-keyring/<UTC time>.tar` (see Backup). |
 | `scripts/stack.sh restore DIR` | Restore from a backup folder (see Restore). |
-| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses the second. The tests come from the Check-me checkout's working tree. The lists they make stay in the database. Needs `npm ci` done in the Check-me checkout. |
+| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network; then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses the second. The tests come from the Check-me checkout's working tree. The lists they make stay in the database. Needs `npm ci` done in the Check-me checkout. |
 
 The processes do not restart by themselves and do not survive a container restart: run `scripts/stack.sh start`
 again.
@@ -54,13 +57,17 @@ again.
 | Path | Content |
 | --- | --- |
 | `config/stack.env` | Settings, created from `deploy/local/stack.env.sample` (ports, brand, rate limit, backups kept, source repos and revisions). No secrets. |
-| `config/secrets.env` | `INVENTORY_API_KEY`, generated on first use, mode 600. Never commit or paste it. |
-| `app/checkme-api/`, `app/inventory/`, `app/gateway/` | Self-contained publish output; each process runs with its folder as working directory. |
+| `config/secrets.env` | `INVENTORY_API_KEY`, `RECOGNITION_SERVICE_KEY` (InventoryService's key for RecognitionService) and `RECOGNITION_ADMIN_KEY`, mode 600. Each is generated when the file has no line for it, also in an existing file. Never commit or paste them. |
+| `config/recognition.json` | The engines, models and prices photo recognition offers. No key. Created at the first start from RecognitionService's `samples/claude.json`. |
+| `app/checkme-api/`, `app/inventory/`, `app/recognition/`, `app/gateway/` | Self-contained publish output; each process runs with its folder as working directory. |
 | `app/client/` | Built client (Vite `dist/`). |
 | `app/BUILD_INFO` | Build time, the commit of each repo, the brand (`brand`) and its product name (`product_name`). |
 | `app.next/`, `app.prev/` | Build waiting for the next start; the build before the current one. |
 | `data/checkme.db`, `data/inventory.db` (+ `-wal`, `-shm`) | The databases (WAL mode). Folder mode 700. |
-| `backups/<yyyymmddThhmmssZ>/{checkme,inventory}.db` | Backups, newest `BACKUP_KEEP` (14) kept. |
+| `data/recognition/recognition.db` | RecognitionService's settings and usage, and the engine keys, encrypted. Folder mode 700. |
+| `data/recognition-keys/` | The key ring that decrypts them. Folder mode 700. Beside the database's folder, because the service refuses a key ring in or below it. |
+| `backups/<yyyymmddThhmmssZ>/{checkme,inventory,recognition}.db` | Backups, newest `BACKUP_KEEP` (14) kept. |
+| `backups-keyring/<yyyymmddThhmmssZ>.tar` | The key ring that belongs to the backup of the same name; deleted with it. |
 | `logs/<service>.log` | stdout/stderr of each process (JSON lines for Checkme.API), truncated at each start. |
 | `run/<service>.pid` | PIDs of the running processes. |
 
@@ -76,7 +83,8 @@ the environment wins over the file. The script passes settings to the apps as en
 | App | Settings |
 | --- | --- |
 | Checkme.API | `ASPNETCORE_URLS=http://127.0.0.1:CHECKME_PORT`, `Branding__ProductName` (`CHECKME_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Checkme=Data Source=data/checkme.db`, `ForwardedHeaders__Enabled=true`, `RateLimiting__PermitLimit`, `RateLimiting__Window`, `ChangeLog__MaxChangesPerList` (README "Configuration") |
-| InventoryService | `ASPNETCORE_URLS=http://127.0.0.1:INVENTORY_PORT`, `Branding__ProductName` (`INVENTORY_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Inventory=Data Source=data/inventory.db`, `Access__ApiKey` from `secrets.env` |
+| InventoryService | `ASPNETCORE_URLS=http://127.0.0.1:INVENTORY_PORT`, `Branding__ProductName` (`INVENTORY_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Inventory=Data Source=data/inventory.db`, `Access__ApiKey` from `secrets.env`, `Recognition__ServiceUrl=http://127.0.0.1:RECOGNITION_PORT`, `Recognition__ServiceKey` (`RECOGNITION_SERVICE_KEY`) |
+| RecognitionService | `--urls http://127.0.0.1:RECOGNITION_PORT`, `ConnectionStrings__Recognition=Data Source=data/recognition/recognition.db`, `KeyRing__Folder=data/recognition-keys`, `Access__ServiceKeys__inventory` (`RECOGNITION_SERVICE_KEY`), `Access__AdminKey` (`RECOGNITION_ADMIN_KEY`); `config/recognition.json` is copied to its `appsettings.Production.json` at each start |
 | Checkme.Gateway | `ASPNETCORE_URLS=http://STACK_BIND:STACK_PORT`, `Gateway__ClientRoot=app/client`, `ReverseProxy__Clusters__checkme__Destinations__local__Address`, `ReverseProxy__Clusters__inventory__Destinations__local__Address` (routes in `Checkme.Gateway/appsettings.json`) |
 
 All run with `ASPNETCORE_ENVIRONMENT=Production`. No CORS origin is configured: client and APIs share the origin.
@@ -103,15 +111,58 @@ set `CHECKME_PRODUCT_NAME=Checkme` and `INVENTORY_PRODUCT_NAME=Inventory`. To re
 run `up` again. The brand changes no data: the databases, the lists' links and what browsers keep are the same in
 every brand. A browser may show the old tab icon for a while, because it caches `favicon.ico` by itself.
 
+## Photo recognition
+
+The stack comes without access to an AI provider. Until somebody enters an API key, `GET /api/capabilities` of
+InventoryService says `recognition: false`, the app shows no photo button, and everything else works.
+
+**The admin key** protects the settings of photo recognition, on top of the InventoryService key. It is
+`RECOGNITION_ADMIN_KEY` in `config/secrets.env`:
+
+```
+grep RECOGNITION_ADMIN_KEY ~/checkme-stack/config/secrets.env
+```
+
+Give it only to whoever may decide where photos go and who pays. To change it, edit the line (at least 16
+characters) and run `scripts/stack.sh restart`.
+
+**Before entering a key** read RecognitionService's README, "Your own key (BYOK)". In short: it is an API key from
+the Claude Console, not a Claude login; the key's owner pays for every photo, and the photos go to Anthropic; set a
+spending limit there first.
+
+**Enter it in the app** (screen of CM-087; until that is built, use the commands below): open the inventory section,
+then the photo recognition settings, type the admin key, enter the API key at the engine `claude`, save, and run the
+test. The app keeps neither key.
+
+**Or from the node's shell:**
+
+```
+. ~/checkme-stack/config/secrets.env
+engine=http://127.0.0.1:8480/inventory/api/recognition/settings/engines/claude
+admin() { curl -H "X-Api-Key: $INVENTORY_API_KEY" -H "X-Admin-Key: $RECOGNITION_ADMIN_KEY" "$@"; }
+read -rsp 'API key: ' KEY
+printf '{"key":"%s"}' "$KEY" | admin -X PUT --json @- $engine/key; unset KEY
+admin -X POST $engine/test       # a real call, costs a few tokens; {"ok":true} is what you want
+admin -X DELETE $engine/key      # removes the key again
+```
+
+A key counts at once, without a restart. The app asks whether photo recognition is ready when a list opens.
+`scripts/stack.sh status` shows RecognitionService's own answer.
+
+**Other engines, models or prices:** edit `config/recognition.json` and run `scripts/stack.sh restart`
+(RecognitionService's README, "Configuration"; its `samples/ollama.json` is for a local Ollama). The file is yours: a
+new build does not change it, so compare the prices with the sample now and then. Its `Urls` has no effect here. Keep
+its `Timeout` at one minute or less, because InventoryService waits 75 seconds for an answer.
+
 ## Run a second branded instance
 
 One deployment per brand (PLAN.md D15): a second instance shares nothing with the first. It is the same stack
 in its own folder:
 
-- **Own database:** `CHECKME_STACK_DIR` names a new folder, so it gets its own `data/`, `backups/`, `logs/` and
-  InventoryService key.
+- **Own database:** `CHECKME_STACK_DIR` names a new folder, so it gets its own `data/`, `backups/`, `logs/`,
+  InventoryService key, and admin key, engine keys and key ring of photo recognition.
 - **Own origin:** its own `STACK_PORT` (a different port is a different origin to the browser, so local copies
-  stay apart), and its own `CHECKME_PORT` and `INVENTORY_PORT`, because the first stack holds the defaults.
+  stay apart), and its own `CHECKME_PORT`, `INVENTORY_PORT` and `RECOGNITION_PORT`, because the first stack holds the defaults.
 - **Own client build:** `build` writes the client into that folder. `CHECKME_CLIENT_DIR` / `CHECKME_CLIENT_REF`
   choose what it is built from and `CHECKME_BRAND` picks the brand folder in it, which gives the client its name,
   icons, colours and features, and both services their name (see Brand).
@@ -120,7 +171,8 @@ in its own folder:
 export CHECKME_STACK_DIR=~/brand-stack
 mkdir -p "$CHECKME_STACK_DIR/config"
 cp deploy/local/stack.env.sample "$CHECKME_STACK_DIR/config/stack.env"
-# in that stack.env: CHECKME_BRAND=listly (a folder brand/listly/ in Check-me, name "Listly"), STACK_PORT=8580, CHECKME_PORT=5580, INVENTORY_PORT=5581
+# in that stack.env: CHECKME_BRAND=listly (a folder brand/listly/ in Check-me, name "Listly"), STACK_PORT=8580, CHECKME_PORT=5580, INVENTORY_PORT=5581,
+# RECOGNITION_PORT=5582
 scripts/stack.sh up
 curl -s http://127.0.0.1:8580/health      # {"status":"Healthy","service":"Listly API"}
 ```
@@ -145,20 +197,32 @@ Schedule it with cron, for example daily at 03:15:
 
 Backups stay on the same disk as the data: copy `backups/` elsewhere if the node's disk itself must be survivable.
 
+The key ring of photo recognition is not in `backups/<time>/` but in `backups-keyring/<time>.tar`, taken right after
+the databases. **Copy the two folders to different places:** whoever has both `recognition.db` and the key ring has
+the engine keys. Without the key ring only those keys are lost; enter them again. `config/` is not in any backup.
+
 ## Restore
 
 `scripts/stack.sh restore ~/checkme-stack/backups/<time>` does these steps; by hand they are the same:
 
-1. Check both backup files: `python3 scripts/sqlite-backup.py check <backup>/checkme.db` (and `inventory.db`) must
-   print `integrity=ok`. If not, stop: nothing has changed yet.
+1. Check the backup files: `python3 scripts/sqlite-backup.py check <backup>/checkme.db` (and `inventory.db`,
+   `recognition.db`) must print `integrity=ok`, and `tar -tf ~/checkme-stack/backups-keyring/<time>.tar` must list
+   only `recognition-keys/`. If not, stop: nothing has changed yet.
 2. `scripts/stack.sh stop` (if running).
-3. Move the current `data/checkme.db`, `data/inventory.db` **and their `-wal`/`-shm` files** to
-   `data/pre-restore-<time>/`. A stale `-wal` next to a restored file would be replayed into it.
-4. Copy the backup files to `data/` (via a temporary name, then rename), mode 600.
+3. Move the current `data/checkme.db`, `data/inventory.db`, `data/recognition/recognition.db` **and their
+   `-wal`/`-shm` files** to `data/pre-restore-<time>/`. A stale `-wal` next to a restored file would be replayed into
+   it. Move `data/recognition-keys/` there too.
+4. Copy the backup files to their places (via a temporary name, then rename), mode 600, and unpack the key ring:
+   `tar -C ~/checkme-stack/data -xf <key ring file>`.
 5. `scripts/stack.sh start` (it was running before) and check `scripts/stack.sh status`.
 
-Delete `data/pre-restore-*` once the restored state is confirmed. To restore only one database by hand, do steps 2-5
-for that file only.
+The script finds the key ring by the name of the backup folder. For a backup brought back from elsewhere, put the key
+ring in `backups-keyring/<name of the folder>.tar` first. Without that file the present key ring stays; if photo
+recognition then says `no_key`, enter the engine keys again. A backup from before CM-086 has no `recognition.db`: the
+settings, usage and keys of photo recognition then stay as they are.
+
+Delete `data/pre-restore-*` once the restored state is confirmed; it holds a database with its key ring. To restore
+only one database by hand, do steps 2-5 for that file only (`recognition.db` always with its key ring).
 
 **After a restore, list versions go back in time.** A browser that already saw a later version of a list keeps its
 local copy and asks for changes after its own (higher) version, which the server does not have yet; it misses
@@ -182,3 +246,22 @@ Stack built from Checkme.API working tree (CM-051), Check-me `77ed291`, Inventor
    started.
 5. Result: the list is at version 3 with `bread, eggs, milk`; locations `Pantry` only; `/health` 200; a new add
    got version 4 and `changes?since=3` returned exactly that change.
+
+## Restore drill with RecognitionService (2026-12-23, on the node)
+
+In a stack of its own (`CHECKME_STACK_DIR` in a temporary folder, ports 8580 and 5580-5582), with a `secrets.env` and a
+`stack.env` from before CM-086. Check-me `f0e1eaa`, InventoryService `c69a0b2`, RecognitionService `dd669fb`. The API
+keys were made up and no provider was called.
+
+1. Seeded through the gateway: a list, the location `Pantry`, and an engine key ending in `AAAA`;
+   `capabilities.recognition` went from `false` to `true`.
+2. `scripts/stack.sh backup` with the stack running: three databases with `integrity=ok` (`recognition.db`:
+   `engine_keys=1`) and the key ring with one key file.
+3. After the backup: engine key replaced by one ending in `BBBB`, a monthly limit of 7 photos, location `Fridge`; then
+   the stack stopped, `data/recognition-keys/` deleted, started: `capabilities.recognition` was `false`, the engine had
+   no key.
+4. With a damaged key ring file, and with an archive of something else in its place, `restore` stopped before changing
+   anything. With the right one it restored and started.
+5. Result: engine key `AAAA` with its old date, no monthly limit, `capabilities.recognition` `true`, `Pantry` only.
+6. Restored again without the key ring file (the present ring stayed, the key still worked) and from a folder without
+   `recognition.db` (photo recognition unchanged). A backup with `BACKUP_KEEP=1` deleted the old backup and its key ring.

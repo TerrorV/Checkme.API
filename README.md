@@ -52,8 +52,8 @@ Fixed limits (api-v2.md rule 10): request bodies over 256 KB get `413`; a list h
 ## Local stack
 
 `scripts/stack.sh` builds and runs Checkme.API, InventoryService and the built Check-me client on one origin on the
-Engineering node (`Checkme.Gateway`, http://openclaw-engineering:8480), with online SQLite backups and a restore
-procedure. Runbook: [docs/local-stack.md](docs/local-stack.md).
+Engineering node (`Checkme.Gateway`, http://openclaw-engineering:8480), and RecognitionService behind InventoryService,
+with online SQLite backups and a restore procedure. Runbook: [docs/local-stack.md](docs/local-stack.md).
 
 ## Endpoints
 
