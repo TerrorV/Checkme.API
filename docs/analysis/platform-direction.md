@@ -40,6 +40,8 @@ Inventory topic. Asked under owner-questions Q-10.
   been checked for a while, has been used several times, or even at random) but this shouldnt be too invasive:
   prompting single item/location recheck... or even take a pic of your cupboard".
 - 2026-12-25 05:16 UTC: "Also for the checklist: having a picture of the item would be helpful feature".
+- 2026-12-25 05:29 UTC, after a first run of two photos of one cart: "Id expect several shots to be take when adding
+  new items to the cart".
 
 ## The direction, as read from that
 
@@ -66,6 +68,8 @@ Inventory topic. Asked under owner-questions Q-10.
    times since, or now and then at random. One item or one place at a time, or a photo of the cupboard. It must
    not be intrusive.
 10. An item on the checklist can carry a picture.
+11. A cart is photographed several times during one shopping trip, as items are added. Each shot adds to what the
+    trip already knows; it does not start again.
 
 ## What it replaces in today's plans
 
@@ -115,6 +119,12 @@ Read from the plans and the client, not from a full review of InventoryService.
    picture belongs to the list item or to the inventory item behind it (then it follows the item everywhere);
    size limits and where files are kept; whether the offline checklist keeps pictures on the device. A product
    database's pictures come with licence terms that have not been examined.
+   Several shots of one cart (point 11): what the earlier shots found has to go along with the next one, so an
+   item seen twice is counted once and a second bottle next to the first is still counted; whether the trip is
+   kept on the device or on the server; when a trip ends. Today each photo is answered alone and nothing is
+   kept between photos (D14). First run on 2026-12-25, one cart shot twice: Sonnet 5.6 and Opus 5.6 gave the
+   same five products both times; Haiku 5.5 missed a half-hidden bottle and counted the eggs differently in the
+   two shots, so repeated shots cannot simply be added up.
 2. **Sharing without an account.** Does a list link or QR code (D20, CM-088..090) still let someone in, or does
    the code become an invitation to join the party after signing in? CM-088 is the next unticked client task.
 3. **Parties.** Can one person belong to several (home and work)? Are there roles (who may adjust stock, who
