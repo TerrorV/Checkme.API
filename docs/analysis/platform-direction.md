@@ -42,6 +42,8 @@ Inventory topic. Asked under owner-questions Q-10.
 - 2026-12-25 05:16 UTC: "Also for the checklist: having a picture of the item would be helpful feature".
 - 2026-12-25 05:29 UTC, after a first run of two photos of one cart: "Id expect several shots to be take when adding
   new items to the cart".
+- 2026-12-25 05:34 UTC, on what makes shots one trip: "Timestamp and location can do that?" The main agent
+  answered yes for grouping, and the owner approved recording it ("Yes", 05:35 UTC).
 
 ## The direction, as read from that
 
@@ -69,7 +71,9 @@ Inventory topic. Asked under owner-questions Q-10.
    not be intrusive.
 10. An item on the checklist can carry a picture.
 11. A cart is photographed several times during one shopping trip, as items are added. Each shot adds to what the
-    trip already knows; it does not start again.
+    trip already knows; it does not start again. Time and place decide which shots are one trip, without asking
+    the user: shots close together in time and in the same place belong together; a long gap or leaving the shop
+    starts a new trip; a receipt ends one.
 
 ## What it replaces in today's plans
 
@@ -121,7 +125,11 @@ Read from the plans and the client, not from a full review of InventoryService.
    database's pictures come with licence terms that have not been examined.
    Several shots of one cart (point 11): what the earlier shots found has to go along with the next one, so an
    item seen twice is counted once and a second bottle next to the first is still counted; whether the trip is
-   kept on the device or on the server; when a trip ends. Today each photo is answered alone and nothing is
+   kept on the device or on the server; how long a gap ends a trip. Time is the device's clock at the shot, not
+   the date inside the photo file (the app downscales photos, and a gallery photo may be old). Place needs the
+   user's permission and HTTPS; the store already chosen for a list (CM-083) stands in when it is refused. Keep
+   "which store", not coordinates: where somebody shops is personal data. Time and place say which shots belong
+   together, not what changed between them. Today each photo is answered alone and nothing is
    kept between photos (D14). First run on 2026-12-25, one cart shot twice: Sonnet 5.6 and Opus 5.6 gave the
    same five products both times; Haiku 5.5 missed a half-hidden bottle and counted the eggs differently in the
    two shots, so repeated shots cannot simply be added up.
