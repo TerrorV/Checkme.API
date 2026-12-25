@@ -36,6 +36,9 @@ Inventory topic. Asked under owner-questions Q-10.
 - 2026-12-25 05:11 UTC: "For sme id expect that they might have resources and ready products (and when selling say
   3 muffins you can deduct resources) or even when adding ready products into the inventory: a batch of 20
   muffins".
+- 2026-12-25 05:14 UTC: "I also would like to have the app to ask when something becomes too uncertain (havent
+  been checked for a while, has been used several times, or even at random) but this shouldnt be too invasive:
+  prompting single item/location recheck... or even take a pic of your cupboard".
 
 ## The direction, as read from that
 
@@ -58,6 +61,9 @@ Inventory topic. Asked under owner-questions Q-10.
 8. A business has resources and ready products. Two ways to work, both wanted: selling a product deducts its
    resources directly (made to order), or making a batch deducts the resources and adds the ready products to
    stock, which a sale then deducts (made for stock).
+9. The app asks for a recheck when an amount has become too uncertain: not checked for a while, used several
+   times since, or now and then at random. One item or one place at a time, or a photo of the cupboard. It must
+   not be intrusive.
 
 ## What it replaces in today's plans
 
@@ -99,6 +105,9 @@ Read from the plans and the client, not from a full review of InventoryService.
    Products and batches (point 8): whether a product is made to order or for stock is set per product; what a
    batch records (date, expiry of the ready product, which resources went in); whether a sale that the stock of
    resources cannot cover is refused, as a short deduction is today.
+   Rechecks (point 9): how often at most (per day, per week), where the question appears (inside the app when it
+   is open, or a notification, which a web app can only send after the user allows it), and whether the user can
+   switch it off per item, per place or altogether.
 2. **Sharing without an account.** Does a list link or QR code (D20, CM-088..090) still let someone in, or does
    the code become an invitation to join the party after signing in? CM-088 is the next unticked client task.
 3. **Parties.** Can one person belong to several (home and work)? Are there roles (who may adjust stock, who
