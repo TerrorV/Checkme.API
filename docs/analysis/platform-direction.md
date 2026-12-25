@@ -1,0 +1,93 @@
+# Platform direction: inventory first, accounts, one shared service
+
+Status: **proposal for the owner to review. Nothing in PLAN.md, the contracts or the backlogs changes until the
+owner approves it.** Written 2026-12-25 by the OpenClaw main agent from the owner's messages in the Personal
+Inventory topic. Asked under owner-questions Q-10.
+
+## What the owner said
+
+- 2026-12-24 16:50 UTC: "I was thinking this wole thing to be a single platform with the check list just an
+  expression of the whole".
+- 2026-12-25 04:48 UTC: "In general what i envision is an inventory service for sme or individuals. Too keep tally
+  of your warehouse, your basement your cupboards etc. To be able to find things quickly, to know when things run
+  out or will run out, to be able to contribute as a member of such party. The checklist initially had the idea to
+  be usable offline as well (no registration, all is kept on client device). In that mode you are a single
+  person (no easy way to share and/or sync shopping lists)".
+- 2026-12-25 04:58 UTC, answering five questions:
+  1. Members: "at some point we'll have to provide a login/account and sso like google, fb, okta would be best
+     fit."
+  2. Solo mode: "The solo (offline) mode would be for simple checklist only. I dont expect stock to be maintained
+     in the browser."
+  3. Solo to party: "shouldnt really matter. Whats more important is online vs offline mode (if an individual has
+     registration then were done). But one using the offline checklist moving to an account... perhaps we can
+     just copy their checklist to the new account."
+  4. Hosting: "A single service (serving many individuals or SMEs) but if a big brand wants a white label
+     interface they can have it. Or if a big brand wants isolated inventory we deploy one for them. Smes and
+     individuals cant be bothered with infra."
+  5. Forecasting: the message ends at "Run". **Not answered.**
+
+## The direction, as read from that
+
+1. The product is an inventory service. The checklist is its shopping and restocking view.
+2. Two modes, and the line between them is offline against online, not one person against several:
+   - **Offline:** a plain checklist, no registration, everything on the device, no sharing, no stock.
+   - **Online:** an account. Stock, places, sharing and everything else need it. An individual is an account
+     with a party of one.
+3. Sign-in through outside providers (Google, Facebook, Okta named). "At some point": not dated.
+4. People contribute to a shared inventory as members of a party (household or business).
+5. One service hosts many individuals and businesses. A large brand can have its own look on that service, or
+   its own separate installation.
+6. Moving from the offline checklist to an account copies the checklist once.
+
+## What it replaces in today's plans
+
+| Today | Under this direction |
+| --- | --- |
+| PLAN.md scope: "Out of scope: accounts and login" | Accounts and sign-in are in scope. |
+| D7: a list ID is a secret link; whoever has it can edit | Online lists belong to a party and are opened by its members. Whether a link still shares a list is open (below). |
+| D11: the client holds the InventoryService address and API key | No address or key for the user; access follows the signed-in member. |
+| D15, Q-08: one installation per brand, no shared instances, no accounts | One shared service for many parties; a separate installation only for a brand that asks. Brand look on the shared service is new. |
+| Inventory is an optional section of the checklist | The checklist is a view of the inventory; offline it stands alone. |
+| Inventory plan: one configured list feeds intake (`Intake:ListId`, Q-04) | Any list of the party can feed its inventory. |
+| D5: one SQLite file per service | To be re-examined for many parties on one service (below). |
+| Lists are created on the server | The offline checklist must be creatable and usable with no server at all. |
+
+What carries over unchanged, as far as read: the list and store operations and their offline queue, stock items,
+places, movements, units, deductions, reorder thresholds, scanning, recognition with bring your own key, brands
+as build-time files, the three languages.
+
+## Not in the code today
+
+Read from the plans and the client, not from a full review of InventoryService.
+
+- No party, no member, no record of who made a change.
+- No forecast of when an item will run out; only thresholds on the current amount.
+- The checklist needs the server to create a list.
+
+## Open decisions for the owner
+
+1. **Forecasting** (the cut-off answer): how "will run out" is worked out, and how much history it needs.
+2. **Sharing without an account.** Does a list link or QR code (D20, CM-088..090) still let someone in, or does
+   the code become an invitation to join the party after signing in? CM-088 is the next unticked client task.
+3. **Parties.** Can one person belong to several (home and work)? Are there roles (who may adjust stock, who
+   only looks), and does a business need them from the start?
+4. **Sign-in service.** Build on a ready identity service instead of writing one. Candidates to compare, none
+   chosen and none costed: Microsoft Entra External ID (the owner has Azure), Keycloak (open source,
+   self-hosted), and the providers' own sign-in directly. Okta is usually what a business's staff sign in with,
+   which is a different need from Google or Facebook for individuals.
+5. **When.** Before or after the first public test. The phone and the planned tunnel serve today's build with no
+   accounts; a shared public service should not open before sign-in exists.
+6. **Data.** Keep SQLite, with one file for all parties or one per party, or move to a server database. A
+   separate installation for a big brand works either way.
+7. **Existing decisions.** Confirm that Q-08 ("one deployment per brand, no shared instances, no accounts") is
+   withdrawn in favour of answer 4 above.
+
+## Tasks this could change
+
+- Open and affected: CM-088, CM-089, CM-090 (QR sharing by secret link), CM-053 and CM-052 (hosting shape and
+  cutover), INV-061 (production deploy).
+- Done and affected if approved: CM-040 (address and key in settings), CM-070..073 (white label terms),
+  INV intake from one configured list.
+- Not affected: CM-087 and REC-007 (recognition).
+
+No task is added, removed or re-ordered by this document.

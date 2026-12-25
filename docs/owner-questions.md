@@ -49,3 +49,8 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 ## Q-09 Own brand and languages (PLAN D17, D18)
 - Status: ANSWERED 2026-12-22. Owner on name and colour: "surprize me". On languages: "i can do with english but localization is a must (id like to have bulgarian and spansih as a start apart from en".
 - Lead's choice: Domako, teal and amber (D17). Easy to change: one folder, `brand/domako/`.
+
+## Q-10 Platform direction: inventory first, accounts, one shared service (docs/analysis/platform-direction.md)
+- Status: OPEN. Owner 2026-12-24 and 2026-12-25 described the product as an inventory service for individuals and small businesses with the checklist as one view of it, sign-in through outside providers "at some point", an offline checklist without registration, and "a single service (serving many individuals or SMEs)" with white label or a separate installation for a big brand. Written up as a proposal; not yet approved as a plan change.
+- Question: approve the direction, and answer its seven open decisions (forecasting, sharing without an account, parties and roles, sign-in service, when, data, withdrawing Q-08).
+- Working assumption: the plans stay as they are (secret links, API key, one installation per brand) until the owner approves. Note: this contradicts the answer recorded under Q-08.
