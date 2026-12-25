@@ -33,6 +33,9 @@ Inventory topic. Asked under owner-questions Q-10.
 - 2026-12-25 05:04 UTC, on exact amounts against estimates: "For an sme exact items are ok. For individuals nkt"
   (read as "not").
 - 2026-12-25 05:08 UTC: "If we can get an exact number for individual then its ok to show it".
+- 2026-12-25 05:11 UTC: "For sme id expect that they might have resources and ready products (and when selling say
+  3 muffins you can deduct resources) or even when adding ready products into the inventory: a batch of 20
+  muffins".
 
 ## The direction, as read from that
 
@@ -52,6 +55,9 @@ Inventory topic. Asked under owner-questions Q-10.
    Exact stock-taking is not expected of an individual. A business keeps exact counts, as the ledger does
    today. It is not a mode to choose: an amount is shown as exact when it is known and as an estimate when it is
    not, for anyone.
+8. A business has resources and ready products. Two ways to work, both wanted: selling a product deducts its
+   resources directly (made to order), or making a batch deducts the resources and adds the ready products to
+   stock, which a sale then deducts (made for stock).
 
 ## What it replaces in today's plans
 
@@ -77,6 +83,10 @@ Read from the plans and the client, not from a full review of InventoryService.
 - No party, no member, no record of who made a change.
 - No forecast of when an item will run out; only thresholds on the current amount.
 - The checklist needs the server to create a list.
+- A recipe only has inputs. It deducts resources through a proposal the user confirms, but it is not tied to a
+  product item and never adds anything to stock, so neither "sell 3 muffins" nor "a batch of 20 muffins" exists
+  as one step (InventoryService README: "A recipe never changes stock"; proposals of kind `sale`, `recipe`,
+  `manual`).
 
 ## Open decisions for the owner
 
@@ -86,6 +96,9 @@ Read from the plans and the client, not from a full review of InventoryService.
    without a number, expiry dates per item or per purchase, and whether a meal photo or an Instagram link is in
    scope at all (a third-party sign-in and its terms; not examined). Place codes are new: the inventory has
    places but, as far as read, no scannable code for one.
+   Products and batches (point 8): whether a product is made to order or for stock is set per product; what a
+   batch records (date, expiry of the ready product, which resources went in); whether a sale that the stock of
+   resources cannot cover is refused, as a short deduction is today.
 2. **Sharing without an account.** Does a list link or QR code (D20, CM-088..090) still let someone in, or does
    the code become an invitation to join the party after signing in? CM-088 is the next unticked client task.
 3. **Parties.** Can one person belong to several (home and work)? Are there roles (who may adjust stock, who
