@@ -39,6 +39,7 @@ Inventory topic. Asked under owner-questions Q-10.
 - 2026-12-25 05:14 UTC: "I also would like to have the app to ask when something becomes too uncertain (havent
   been checked for a while, has been used several times, or even at random) but this shouldnt be too invasive:
   prompting single item/location recheck... or even take a pic of your cupboard".
+- 2026-12-25 05:16 UTC: "Also for the checklist: having a picture of the item would be helpful feature".
 
 ## The direction, as read from that
 
@@ -64,6 +65,7 @@ Inventory topic. Asked under owner-questions Q-10.
 9. The app asks for a recheck when an amount has become too uncertain: not checked for a while, used several
    times since, or now and then at random. One item or one place at a time, or a photo of the cupboard. It must
    not be intrusive.
+10. An item on the checklist can carry a picture.
 
 ## What it replaces in today's plans
 
@@ -73,6 +75,7 @@ Inventory topic. Asked under owner-questions Q-10.
 | D7: a list ID is a secret link; whoever has it can edit | Online lists belong to a party and are opened by its members. Whether a link still shares a list is open (below). |
 | D11: the client holds the InventoryService address and API key | No address or key for the user; access follows the signed-in member. |
 | D15, Q-08: one installation per brand, no shared instances, no accounts | One shared service for many parties; a separate installation only for a brand that asks. Brand look on the shared service is new. |
+| PLAN.md scope: "file attachments" out; D7: "File upload is removed"; D14: "Photos are not stored" | Item pictures are stored (point 10). Recognition photos can stay unstored. |
 | Inventory is an optional section of the checklist | The checklist is a view of the inventory; offline it stands alone. |
 | Inventory plan: one configured list feeds intake (`Intake:ListId`, Q-04) | Any list of the party can feed its inventory. |
 | D5: one SQLite file per service | To be re-examined for many parties on one service (below). |
@@ -108,6 +111,10 @@ Read from the plans and the client, not from a full review of InventoryService.
    Rechecks (point 9): how often at most (per day, per week), where the question appears (inside the app when it
    is open, or a notification, which a web app can only send after the user allows it), and whether the user can
    switch it off per item, per place or altogether.
+   Item pictures (point 10): the user's own photo, a product picture found by barcode, or both; whether the
+   picture belongs to the list item or to the inventory item behind it (then it follows the item everywhere);
+   size limits and where files are kept; whether the offline checklist keeps pictures on the device. A product
+   database's pictures come with licence terms that have not been examined.
 2. **Sharing without an account.** Does a list link or QR code (D20, CM-088..090) still let someone in, or does
    the code become an invitation to join the party after signing in? CM-088 is the next unticked client task.
 3. **Parties.** Can one person belong to several (home and work)? Are there roles (who may adjust stock, who
