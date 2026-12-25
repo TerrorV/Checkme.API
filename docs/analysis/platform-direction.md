@@ -24,7 +24,12 @@ Inventory topic. Asked under owner-questions Q-10.
   4. Hosting: "A single service (serving many individuals or SMEs) but if a big brand wants a white label
      interface they can have it. Or if a big brand wants isolated inventory we deploy one for them. Smes and
      individuals cant be bothered with infra."
-  5. Forecasting: the message ends at "Run". **Not answered.**
+  5. Forecasting: the message ends at "Run"; answered in the next message.
+- 2026-12-25 05:03 UTC: "Run out is the interesting one. Average consumption rates, expiration dates, qr codes of
+  locations you can scan (a qr code of an isle in your basement or a cupboard). Scanning barcode of a product or
+  sharing a recipie, taking photo of the plot with all products, perhaps even taking picture of your meal
+  (instagram integration?) It doesnt give you exact quantity but a rough estimate most of the time so some trends
+  can be inferred".
 
 ## The direction, as read from that
 
@@ -38,6 +43,10 @@ Inventory topic. Asked under owner-questions Q-10.
 5. One service hosts many individuals and businesses. A large brand can have its own look on that service, or
    its own separate installation.
 6. Moving from the offline checklist to an account copies the checklist once.
+
+7. "Will run out" is an estimate, not a count. It is inferred from many light signals (average use, expiry
+   dates, scans of products and of place codes, recipes, photos of a shelf or of a meal) and shown as a trend.
+   Exact stock-taking is not expected of the user.
 
 ## What it replaces in today's plans
 
@@ -66,7 +75,11 @@ Read from the plans and the client, not from a full review of InventoryService.
 
 ## Open decisions for the owner
 
-1. **Forecasting** (the cut-off answer): how "will run out" is worked out, and how much history it needs.
+1. **Forecasting.** Direction answered (point 7). Still open: how an estimate and its uncertainty are shown next
+   to counted stock (today every amount is exact and never negative), whether an item can be "about half left"
+   without a number, expiry dates per item or per purchase, and whether a meal photo or an Instagram link is in
+   scope at all (a third-party sign-in and its terms; not examined). Place codes are new: the inventory has
+   places but, as far as read, no scannable code for one.
 2. **Sharing without an account.** Does a list link or QR code (D20, CM-088..090) still let someone in, or does
    the code become an invitation to join the party after signing in? CM-088 is the next unticked client task.
 3. **Parties.** Can one person belong to several (home and work)? Are there roles (who may adjust stock, who
