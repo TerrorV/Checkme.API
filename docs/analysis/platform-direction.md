@@ -30,6 +30,8 @@ Inventory topic. Asked under owner-questions Q-10.
   sharing a recipie, taking photo of the plot with all products, perhaps even taking picture of your meal
   (instagram integration?) It doesnt give you exact quantity but a rough estimate most of the time so some trends
   can be inferred".
+- 2026-12-25 05:04 UTC, on exact amounts against estimates: "For an sme exact items are ok. For individuals nkt"
+  (read as "not").
 
 ## The direction, as read from that
 
@@ -46,7 +48,8 @@ Inventory topic. Asked under owner-questions Q-10.
 
 7. "Will run out" is an estimate, not a count. It is inferred from many light signals (average use, expiry
    dates, scans of products and of place codes, recipes, photos of a shelf or of a meal) and shown as a trend.
-   Exact stock-taking is not expected of the user.
+   Exact stock-taking is not expected of an individual. A business keeps exact counts, as the ledger does
+   today, so both ways of keeping stock exist side by side.
 
 ## What it replaces in today's plans
 
@@ -75,7 +78,8 @@ Read from the plans and the client, not from a full review of InventoryService.
 
 ## Open decisions for the owner
 
-1. **Forecasting.** Direction answered (point 7). Still open: how an estimate and its uncertainty are shown next
+1. **Forecasting.** Direction answered (point 7). Still open: whether exact or estimated is chosen per party, per
+   place or per item (a household may still count some things exactly); how an estimate and its uncertainty are shown next
    to counted stock (today every amount is exact and never negative), whether an item can be "about half left"
    without a number, expiry dates per item or per purchase, and whether a meal photo or an Instagram link is in
    scope at all (a third-party sign-in and its terms; not examined). Place codes are new: the inventory has
