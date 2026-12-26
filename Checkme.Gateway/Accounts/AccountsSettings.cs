@@ -46,6 +46,12 @@ public sealed partial class AccountsSettings
 
     public required string ConnectionString { get; init; }
 
+    /// <summary>
+    /// InventoryService's API key (its <c>Access:ApiKey</c>), which no browser sees. Null: this installation has no
+    /// inventory.
+    /// </summary>
+    public required string? InventoryApiKey { get; init; }
+
     /// <summary>Sign-in and invitation calls (together) one address may make per <see cref="RateLimitWindow"/>.</summary>
     public required int RateLimitPermits { get; init; }
 
@@ -95,9 +101,23 @@ public sealed partial class AccountsSettings
             TestSignIn = testSignIn,
             Providers = providers,
             ConnectionString = connectionString,
+            InventoryApiKey = ReadInventoryApiKey(section["InventoryApiKey"]),
             RateLimitPermits = permits,
             RateLimitWindow = window,
         };
+    }
+
+    private static string? ReadInventoryApiKey(string? configured)
+    {
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            return null;
+        }
+
+        var key = configured.Trim();
+        return key.All(c => c is > ' ' and <= '~')
+            ? key
+            : throw Refused("Accounts:InventoryApiKey is sent as a header and can only have printable ASCII characters without spaces.");
     }
 
     private static ProviderSettings ReadProvider(IConfigurationSection section, bool allowInsecureHttp)

@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace Checkme.Gateway.Accounts;
 
-/// <summary>The endpoints of accounts-v1.md under <c>/accounts/v1</c>, as far as they are built.</summary>
+/// <summary>The endpoints of accounts-v1.md under <c>/accounts/v1</c>.</summary>
 internal static partial class AccountEndpoints
 {
     /// <summary>Every body here is a name or two.</summary>
@@ -34,9 +34,11 @@ internal static partial class AccountEndpoints
         var signedIn = open.MapGroup("").AddEndpointFilter(RequireSession);
         signedIn.MapGet("/me", GetMe);
         signedIn.MapPatch("/me", RenameMe);
+        signedIn.MapDelete("/me", DeleteMe);
         signedIn.MapPost("/parties", CreateParty);
         signedIn.MapGet("/parties/{partyId:guid}", GetParty);
         signedIn.MapPatch("/parties/{partyId:guid}", RenameParty);
+        signedIn.MapDelete("/parties/{partyId:guid}", DeleteParty);
         signedIn.MapPatch("/parties/{partyId:guid}/members/{memberId:guid}", SetMemberRole);
         signedIn.MapDelete("/parties/{partyId:guid}/members/{memberId:guid}", RemoveMember);
         signedIn.MapGet("/parties/{partyId:guid}/documents", ListDocuments);
@@ -50,8 +52,9 @@ internal static partial class AccountEndpoints
         invitations.MapPost("/invitations/look", LookAtInvitation);
         invitations.MapPost("/invitations/accept", AcceptInvitation);
 
-        // Anything else under /accounts is unknown, never the app shell.
+        // Anything else under /accounts and /parties is unknown, never the app shell.
         app.MapFallback("/accounts/{**rest}", AccountProblems.NotFound);
+        app.MapFallback("/parties/{**rest}", AccountProblems.NotFound);
     }
 
     /// <summary>
@@ -231,6 +234,25 @@ internal static partial class AccountEndpoints
         return await GetMe(context, parties, cancellationToken);
     }
 
+    private static async Task<IResult> DeleteMe(
+        HttpContext context, PartyStore parties, InventorySync inventory, SessionCookie cookie, ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        if (await parties.DeleteAccountAsync(Caller(context), cancellationToken) is not { } deletedParties)
+        {
+            return AccountProblems.LastOwner();
+        }
+
+        foreach (var partyId in deletedParties)
+        {
+            inventory.Update(partyId);
+            LogPartyDeleted(Logger(loggers), Caller(context), partyId);
+        }
+
+        LogAccountDeleted(Logger(loggers), Caller(context));
+        cookie.Delete(context.Response);
+        return Results.NoContent();
+    }
+
     private static async Task<IResult> CreateParty(HttpContext context, PartyStore parties, CancellationToken cancellationToken)
     {
         var (body, problem) = await ReadBody<CreatePartyRequest>(context.Request, cancellationToken);
@@ -288,6 +310,20 @@ internal static partial class AccountEndpoints
             PartyAccess.OwnerOnly => AccountProblems.OwnerOnly(),
             _ => AccountProblems.NotFound(),
         };
+    }
+
+    private static async Task<IResult> DeleteParty(
+        Guid partyId, HttpContext context, PartyStore parties, InventorySync inventory, ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        var access = await parties.DeleteAsync(Caller(context), partyId, cancellationToken);
+        if (access != PartyAccess.Allowed)
+        {
+            return Refused(access);
+        }
+
+        inventory.Update(partyId);
+        LogPartyDeleted(Logger(loggers), Caller(context), partyId);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> SetMemberRole(
@@ -467,6 +503,12 @@ internal static partial class AccountEndpoints
 
     [LoggerMessage(EventId = 16, Level = LogLevel.Information, Message = "Account {AccountId} joined party {PartyId} by invitation {InvitationId}")]
     private static partial void LogJoined(ILogger logger, Guid accountId, Guid partyId, Guid invitationId);
+
+    [LoggerMessage(EventId = 19, Level = LogLevel.Information, Message = "Account {AccountId} deleted party {PartyId}")]
+    private static partial void LogPartyDeleted(ILogger logger, Guid accountId, Guid partyId);
+
+    [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "Account {AccountId} deleted itself")]
+    private static partial void LogAccountDeleted(ILogger logger, Guid accountId);
 
     private sealed record ProviderDto(string Name, string DisplayName);
 

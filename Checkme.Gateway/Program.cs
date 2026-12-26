@@ -5,6 +5,7 @@ using Checkme.Gateway.Accounts;
 // Gateway:ClientRoot; the reverse proxy routes in the "ReverseProxy" section forward the APIs:
 //   /api/v2/**, /health, /openapi/**  -> Checkme.API
 //   /inventory/**                     -> InventoryService (the /inventory prefix is removed)
+// With accounts on, /inventory is closed and /parties/{p}/inventory/** leads there instead (InventoryGate).
 // The APIs listen on loopback only; the gateway is the one process bound to the network.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {

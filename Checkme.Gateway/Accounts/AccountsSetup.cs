@@ -39,6 +39,14 @@ public static partial class AccountsSetup
                 await AccountProblems.RateLimited().ExecuteAsync(rejected.HttpContext);
             };
         });
+        services.AddSingleton<PartyCalls>();
+        services.AddSingleton<InventorySync>();
+        if (settings.InventoryApiKey is not null)
+        {
+            services.AddHostedService(provider => provider.GetRequiredService<InventorySync>());
+            proxy.LoadFromMemory([InventoryGate.Route], []);
+        }
+
         proxy.AddTransforms(transforms => transforms.AddRequestTransform(SessionCookie.RemoveFromForwardedCall));
     }
 
@@ -58,10 +66,16 @@ public static partial class AccountsSetup
             LogTestSignIn(logger);
         }
 
+        if (settings.InventoryApiKey is null)
+        {
+            LogNoInventory(logger);
+        }
+
         app.UseRateLimiter();
         app.Use(app.Services.GetRequiredService<SessionCookie>().Middleware);
         app.UseProviderSignIn(settings);
         app.Use(DocumentGate.Middleware);
+        app.Use(InventoryGate.Middleware);
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning,
@@ -71,4 +85,8 @@ public static partial class AccountsSetup
     [LoggerMessage(EventId = 2, Level = LogLevel.Warning,
         Message = "Accounts:TestSignIn is on: anyone can sign in under any name. For test hosts only.")]
     private static partial void LogTestSignIn(ILogger logger);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Information,
+        Message = "Accounts:InventoryApiKey is not set: there is no inventory.")]
+    private static partial void LogNoInventory(ILogger logger);
 }

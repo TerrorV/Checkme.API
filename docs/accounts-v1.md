@@ -1,6 +1,6 @@
 # Accounts, households and shared documents - contract
 
-Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)). Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
+Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-094: the inventory per party, and deleting a party and an account; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)). Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
 
 Accounts live in the gateway: it signs people in, keeps the session, knows who belongs where, and forwards calls to the services behind it. The services never see a session and the browser never sees a service key.
 
@@ -34,11 +34,11 @@ Base path `/accounts/v1`. All but the first five need a session: `401` (`signed_
 | `POST /signin/test` form `name`, `returnUrl` | anyone | Only with test sign-in: `GET /signin/test` is a page with this form, because a name in an address would end up in logs. `303` to `returnUrl`; the same name is the same account. |
 | `POST /signout` body `{ everywhere?: bool }` | anyone | `204`; `everywhere` ends every session of the account |
 | `GET /me`, `PATCH /me { displayName }` | account | `200 Me` |
-| `DELETE /me` | account | `204`. Deletes the account and its memberships. `409` (`last_owner`) while it is the only owner of a party with other members; parties of which it is the only member are deleted with it. |
-| `POST /parties { id?, name }` | account | `201 Party`, caller is owner. The same `id` again by an owner of that party: `200` with the party as it is now, its name unchanged. An `id` in use by a party the caller does not own: `409` (`party_exists`). |
+| `DELETE /me` | account | `204`. Deletes the account and its memberships. `409` (`last_owner`) while it is the only owner of a party with other members; parties of which it is the only member are deleted with it. Every session of the account ends and the invitations it made are withdrawn. Signing in again makes a new account. |
+| `POST /parties { id?, name }` | account | `201 Party`, caller is owner. The same `id` again by an owner of that party: `200` with the party as it is now, its name unchanged. An `id` in use by a party the caller does not own, or of a deleted party: `409` (`party_exists`). |
 | `GET /parties/{p}` | member | `200 Party` |
 | `PATCH /parties/{p} { name }` | owner | `200 Party` |
-| `DELETE /parties/{p}` | owner | `204`. Ends every document and deletes the party's inventory. |
+| `DELETE /parties/{p}` | owner | `204`. For good: ends every document (we keep its ID, not its name), withdraws the invitations and deletes the party's inventory. Nobody can open the inventory from then on; its file goes as soon as calls that were under way have ended and InventoryService can be reached. |
 | `PATCH /parties/{p}/members/{a} { role }` | owner | `200 Party`; `409` (`last_owner`) when the party would be left without an owner |
 | `DELETE /parties/{p}/members/{a}` | owner, or the member itself | `204`; `409` (`last_owner`), also when the owner is the only member. When an owner removes someone else, all open invitations of the party are withdrawn, because the one removed may know a token. |
 | `POST /parties/{p}/invitations` | owner | `201 Invitation` plus `token`: 7 days, 20 uses, role `member` |
@@ -58,11 +58,11 @@ Tokens travel in a body, never in a path or a query, so they are in no log. The 
 | `/api/v2/lists/{id}/**`, `/api/v2/stores/{id}/**` | `access: members`: a session of a member, else `401` (`signed_out`) or `404`. `access: link`: anyone who has the ID, as today; no account needed. Ended, or registered as the other kind: `404`. Not registered (made before accounts): anyone who has the ID, as today. |
 | `POST /api/v2/lists`, `POST /api/v2/stores` | A session, and an `id` already registered to a party of the caller, as this kind and not ended; else `401` or `403` (`not_registered`). Only `id` and `name` of the body are forwarded; `400` and `413` as above. |
 | Any other path under `/api/v2` | `404`; so is a path in an unusual form (doubled or encoded slashes). |
-| `/parties/{p}/inventory/**` | A member. The prefix is removed; the gateway adds the service key, `X-Party-Id`, `X-Member-Id` and `X-Member-Role`. |
-| `/inventory/**` | `404` with accounts on. |
+| `/parties/{p}/inventory/**` | A member, else `401` (`signed_out`) or `404`. The prefix is removed; the gateway adds the service key, `X-Party-Id`, `X-Member-Id` (the account) and `X-Member-Role` (`owner` or `member`). What follows the prefix begins with `/api/`, and each part has only letters, digits, `-`, `_` and `.`; anything else is a `404`. |
+| `/inventory/**` | `404` with accounts on, whatever else is configured for InventoryService in `ReverseProxy`. |
 
 - The gateway removes `X-Api-Key`, `X-Party-Id`, `X-Member-Id` and `X-Member-Role` from every incoming request before it adds its own, and never forwards the session cookie.
-- A changing call that a session opens (`access: members`, and creating) needs the `Origin` of rule 2: `403` (`bad_origin`). One to a list or store shared by link uses no session and needs none.
+- A changing call that a session opens (`access: members`, creating, and the inventory) needs the `Origin` of rule 2: `403` (`bad_origin`). One to a list or store shared by link uses no session and needs none.
 - `/api/internal/**` of InventoryService is never forwarded.
 - An open event stream of a document whose access changed may live on until it reconnects: it carries version numbers only, and the read that follows is checked.
 
@@ -77,9 +77,13 @@ Tokens travel in a body, never in a path or a query, so they are in no log. The 
 
 ## What InventoryService gets
 
-With `Parties:Folder` set it serves many parties, each with a database file of its own, chosen by `X-Party-Id`. Without it, it is the single installation it is today.
+With `Parties:Folder` set it serves many parties, each with a database file of its own, chosen by `X-Party-Id`. Without it, it is the single installation it is today. The gateway needs its key in `Accounts:InventoryApiKey`; without one the installation has no inventory: `/parties/{p}/inventory/**` is a `404` and nothing below is sent. The address is that of the cluster `inventory` in `ReverseProxy`.
 
 | Internal call (service key) | Result |
 | --- | --- |
-| `PUT /api/internal/parties/{p}/intake-lists { listIds }` | `204`; the lists whose ticked items feed this party's intake. The gateway sends it whenever `feedsInventory` or a document changes, and for all parties at its start. |
-| `DELETE /api/internal/parties/{p}` | `204`, also when there was none; deletes the party's file |
+| `PUT /api/internal/parties/{p}/intake-lists { listIds }` | `204`; the lists whose ticked items feed this party's intake (`feedsInventory`, not ended), the oldest first, because reorders go to the first one. The gateway sends it whenever `feedsInventory` or a document changes, and for all parties at its start. |
+| `DELETE /api/internal/parties/{p}` | `204`, also when there was none; deletes the party's file. Sent after the party was deleted here, and again at a start until it was confirmed. |
+
+Any other answer, or none, is tried again until InventoryService has it: after a second, then less and less often, at least once a minute. The person does not wait for it.
+
+Not covered yet: what RecognitionService keeps of a party (its key, choices and usage) stays there when the party is deleted. Only InventoryService can reach that service, and it does not pass the deletion on.

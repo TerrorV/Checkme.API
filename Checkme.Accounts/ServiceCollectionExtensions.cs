@@ -15,6 +15,7 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<PartyStore>();
         services.TryAddScoped<InvitationStore>();
         services.TryAddScoped<DocumentStore>();
+        services.TryAddScoped<InventoryStore>();
         return services;
     }
 

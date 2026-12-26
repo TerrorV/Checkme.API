@@ -97,6 +97,20 @@ public sealed class DocumentRow
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+/// <summary>
+/// Table <c>deleted_parties</c>: rows are never deleted, so that the id of a deleted party is never given to another
+/// one, which would inherit its documents and whatever InventoryService still has of it.
+/// </summary>
+public sealed class DeletedPartyRow
+{
+    public Guid Id { get; set; }
+
+    public DateTimeOffset DeletedAt { get; set; }
+
+    /// <summary>InventoryService has confirmed that the party's stock is gone.</summary>
+    public bool InventoryDeleted { get; set; }
+}
+
 /// <summary>EF Core context for the accounts database, a SQLite file of its own (accounts-v1.md rule 6).</summary>
 public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : DbContext(options)
 {
@@ -111,6 +125,8 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
     public DbSet<InvitationRow> Invitations => Set<InvitationRow>();
 
     public DbSet<DocumentRow> Documents => Set<DocumentRow>();
+
+    public DbSet<DeletedPartyRow> DeletedParties => Set<DeletedPartyRow>();
 
     /// <summary>Null when there is no such party or the account does not belong to it.</summary>
     internal async Task<PartyRole?> RoleAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken) =>
@@ -210,6 +226,15 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             e.Property(r => r.Ended).HasColumnName("ended");
             e.Property(r => r.CreatedAt).HasColumnName("created_at");
             e.HasIndex(r => r.PartyId);
+        });
+
+        modelBuilder.Entity<DeletedPartyRow>(e =>
+        {
+            e.ToTable("deleted_parties");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(r => r.DeletedAt).HasColumnName("deleted_at");
+            e.Property(r => r.InventoryDeleted).HasColumnName("inventory_deleted");
         });
     }
 

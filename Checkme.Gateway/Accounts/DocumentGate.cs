@@ -143,7 +143,7 @@ internal static class DocumentGate
     private static Task<DocumentGrant?> FindGrantAsync(HttpContext context, Guid id, Session? session) =>
         context.RequestServices.GetRequiredService<DocumentStore>().FindGrantAsync(id, session?.AccountId, context.RequestAborted);
 
-    private static bool IsRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
+    internal static bool IsRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
 
     /// <summary>Letters, digits and hyphens only: nothing that anyone could read as a slash or a step upwards.</summary>
     private static bool IsPlain(string segment) =>

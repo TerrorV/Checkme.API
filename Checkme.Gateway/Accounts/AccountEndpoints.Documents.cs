@@ -12,7 +12,7 @@ internal static partial class AccountEndpoints
             : AccountProblems.NotFound();
 
     private static async Task<IResult> RegisterDocument(
-        Guid partyId, Guid documentId, HttpContext context, DocumentStore documents, ILoggerFactory loggers, CancellationToken cancellationToken)
+        Guid partyId, Guid documentId, HttpContext context, DocumentStore documents, InventorySync inventory, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var (body, problem) = await ReadBody<RegisterDocumentRequest>(context.Request, cancellationToken);
         if (body is null)
@@ -53,9 +53,11 @@ internal static partial class AccountEndpoints
         switch (status)
         {
             case RegisterStatus.Created:
+                inventory.Update(partyId);
                 LogRegistered(Logger(loggers), Caller(context), kind.Value, access.Value, partyId);
                 return Results.Json(document, statusCode: StatusCodes.Status201Created);
             case RegisterStatus.Known:
+                inventory.Update(partyId);
                 LogRegistered(Logger(loggers), Caller(context), kind.Value, access.Value, partyId);
                 return Results.Ok(document);
             case RegisterStatus.OtherParty:
@@ -68,13 +70,14 @@ internal static partial class AccountEndpoints
     }
 
     private static async Task<IResult> EndDocument(
-        Guid partyId, Guid documentId, HttpContext context, DocumentStore documents, ILoggerFactory loggers, CancellationToken cancellationToken)
+        Guid partyId, Guid documentId, HttpContext context, DocumentStore documents, InventorySync inventory, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         if (!await documents.EndAsync(Caller(context), partyId, documentId, cancellationToken))
         {
             return AccountProblems.NotFound();
         }
 
+        inventory.Update(partyId);
         LogEnded(Logger(loggers), Caller(context), partyId);
         return Results.NoContent();
     }

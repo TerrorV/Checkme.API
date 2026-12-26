@@ -51,6 +51,25 @@ namespace Checkme.Accounts.Migrations
                     b.ToTable("accounts", (string)null);
                 });
 
+            modelBuilder.Entity("Checkme.Accounts.DeletedPartyRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<long>("DeletedAt")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<bool>("InventoryDeleted")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("inventory_deleted");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("deleted_parties", (string)null);
+                });
+
             modelBuilder.Entity("Checkme.Accounts.DocumentRow", b =>
                 {
                     b.Property<Guid>("Id")

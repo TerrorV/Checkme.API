@@ -9,7 +9,7 @@ public enum CreatePartyStatus
     /// <summary>The caller owns a party with this id already: a repeated request.</summary>
     AlreadyOwned,
 
-    /// <summary>The id belongs to a party the caller does not own.</summary>
+    /// <summary>The id belongs to a party the caller does not own, or to one that was deleted.</summary>
     IdTaken,
 }
 
@@ -76,36 +76,32 @@ public sealed class PartyStore(AccountsDbContext db, TimeProvider clock)
     public async Task<CreatePartyStatus> CreateAsync(
         Guid accountId, Guid partyId, string name, CancellationToken cancellationToken)
     {
-        var now = clock.GetUtcNow();
+        // The transaction holds SQLite's write lock from its start: of two requests with one id at once the second one
+        // sees the first one's party.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         if (await db.Parties.AnyAsync(p => p.Id == partyId, cancellationToken))
         {
-            return await ExistingAsync();
-        }
-
-        db.Parties.Add(new PartyRow { Id = partyId, Name = name, CreatedAt = now });
-        db.Members.Add(new MemberRow { PartyId = partyId, AccountId = accountId, Role = PartyRole.Owner, JoinedAt = now });
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            return CreatePartyStatus.Created;
-        }
-        catch (DbUpdateException)
-        {
-            // Two requests with one id at once: the other one was first.
-            db.ChangeTracker.Clear();
-            if (await db.Parties.AnyAsync(p => p.Id == partyId, cancellationToken))
-            {
-                return await ExistingAsync();
-            }
-
-            throw;
-        }
-
-        async Task<CreatePartyStatus> ExistingAsync() =>
-            await db.RoleAsync(accountId, partyId, cancellationToken) == PartyRole.Owner
+            return await db.RoleAsync(accountId, partyId, cancellationToken) == PartyRole.Owner
                 ? CreatePartyStatus.AlreadyOwned
                 : CreatePartyStatus.IdTaken;
+        }
+
+        if (await db.DeletedParties.AnyAsync(p => p.Id == partyId, cancellationToken))
+        {
+            return CreatePartyStatus.IdTaken;
+        }
+
+        var now = clock.GetUtcNow();
+        db.Parties.Add(new PartyRow { Id = partyId, Name = name, CreatedAt = now });
+        db.Members.Add(new MemberRow { PartyId = partyId, AccountId = accountId, Role = PartyRole.Owner, JoinedAt = now });
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return CreatePartyStatus.Created;
     }
+
+    /// <summary>What the account is in the party; null when there is no such party or it does not belong to it.</summary>
+    public Task<PartyRole?> FindRoleAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken) =>
+        db.RoleAsync(accountId, partyId, cancellationToken);
 
     /// <summary>Null when there is no such party or the caller is no member of it.</summary>
     public async Task<Party?> GetAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken)
@@ -211,6 +207,68 @@ public sealed class PartyStore(AccountsDbContext db, TimeProvider clock)
 
         await transaction.CommitAsync(cancellationToken);
         return MemberChange.Done;
+    }
+
+    /// <summary>
+    /// Deletes the party with its members and invitations and ends its documents, for good. Its stock is still to be
+    /// deleted then: <see cref="InventoryStore"/>.
+    /// </summary>
+    public async Task<PartyAccess> DeleteAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var access = await db.OwnerAccessAsync(accountId, partyId, cancellationToken);
+        if (access == PartyAccess.Allowed)
+        {
+            await DeletePartyAsync(partyId, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return access;
+    }
+
+    /// <summary>
+    /// Deletes the account with its sessions, its memberships, the invitations it made and the parties of which it is
+    /// the only member. Returns those parties; null when the account is the only owner of a party with other members,
+    /// and then nothing is changed.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>?> DeleteAccountAsync(Guid accountId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var parties = await db.Members
+            .Where(m => m.AccountId == accountId)
+            .Select(m => new
+            {
+                m.PartyId,
+                m.Role,
+                Members = db.Members.Count(other => other.PartyId == m.PartyId),
+                Owners = db.Members.Count(other => other.PartyId == m.PartyId && other.Role == PartyRole.Owner),
+            })
+            .ToListAsync(cancellationToken);
+        if (parties.Any(p => p is { Role: PartyRole.Owner, Owners: 1, Members: > 1 }))
+        {
+            return null;
+        }
+
+        var deleted = parties.Where(p => p.Members == 1).Select(p => p.PartyId).ToList();
+        foreach (var partyId in deleted)
+        {
+            await DeletePartyAsync(partyId, cancellationToken);
+        }
+
+        await db.Accounts.Where(a => a.Id == accountId).ExecuteDeleteAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return deleted;
+    }
+
+    /// <summary>Call in a transaction. Members and invitations go with the party's row.</summary>
+    private async Task DeletePartyAsync(Guid partyId, CancellationToken cancellationToken)
+    {
+        // The rows stay, so that the ids stay closed; nobody can read the names any more, so they go.
+        await db.Documents.Where(d => d.PartyId == partyId)
+            .ExecuteUpdateAsync(set => set.SetProperty(d => d.Ended, true).SetProperty(d => d.Name, ""), cancellationToken);
+        db.DeletedParties.Add(new DeletedPartyRow { Id = partyId, DeletedAt = clock.GetUtcNow() });
+        await db.SaveChangesAsync(cancellationToken);
+        await db.Parties.Where(p => p.Id == partyId).ExecuteDeleteAsync(cancellationToken);
     }
 
     /// <summary>For a party of which one owner is known: is there no other?</summary>
