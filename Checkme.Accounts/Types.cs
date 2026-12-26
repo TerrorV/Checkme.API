@@ -24,6 +24,18 @@ public sealed record Party(Guid Id, string Name, IReadOnlyList<Member> Members);
 
 public sealed record Member(Guid AccountId, string DisplayName, PartyRole Role);
 
+/// <summary>An open invitation. Its token is shown once, in <see cref="NewInvitation"/>.</summary>
+public sealed record Invitation(Guid Id, DateTimeOffset ExpiresAt, int UsesLeft);
+
+/// <summary>An invitation just made; <paramref name="Token"/> is not stored.</summary>
+public sealed record NewInvitation(Guid Id, DateTimeOffset ExpiresAt, int UsesLeft, string Token);
+
+/// <summary>What someone holding a token sees before joining.</summary>
+public sealed record InvitationPreview(string PartyName, string InvitedBy);
+
+/// <param name="Joined">False when the person was a member already.</param>
+public sealed record AcceptedInvitation(Guid InvitationId, Guid PartyId, bool Joined);
+
 /// <summary>A valid session. Its token is known to the browser only.</summary>
 /// <param name="Renewed">The session was just extended, so the browser's cookie has to be extended too.</param>
 public sealed record Session(Guid Id, Guid AccountId, bool Renewed);

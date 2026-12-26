@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
-using Checkme.Accounts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Checkme.Gateway.Tests;
@@ -221,19 +220,10 @@ public sealed class AccountEndpointsTests : IDisposable
         var boris = await _host.SignedIn("Boris");
         var id = Guid.NewGuid();
         await (await anna.PostAsJsonAsync(Parties, new { id, name = "Home" })).Json(HttpStatusCode.Created);
-        // Invitations come with CM-092.
-        await _host.WithDatabase(async db =>
-        {
-            var account = await db.Accounts.SingleAsync(a => a.Subject == "Boris");
-            db.Members.Add(new MemberRow
-            {
-                PartyId = id,
-                AccountId = account.Id,
-                Role = PartyRole.Member,
-                JoinedAt = _host.Clock.GetUtcNow().AddMinutes(1),
-            });
-            return await db.SaveChangesAsync();
-        });
+        _host.Clock.Advance(TimeSpan.FromMinutes(1));
+        var invitation = await (await anna.PostAsync($"{Parties}/{id}/invitations", null)).Json(HttpStatusCode.Created);
+        var token = invitation.GetProperty("token").GetString();
+        await (await boris.PostAsJsonAsync("/accounts/v1/invitations/accept", new { token })).Json(HttpStatusCode.OK);
 
         var party = await (await boris.GetAsync($"{Parties}/{id}")).Json(HttpStatusCode.OK);
         Assert.Equal(["Anna owner", "Boris member"], party.GetProperty("members").EnumerateArray()

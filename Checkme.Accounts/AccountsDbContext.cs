@@ -55,6 +55,23 @@ public sealed class MemberRow
     public DateTimeOffset JoinedAt { get; set; }
 }
 
+/// <summary>Table <c>invitations</c>: a used-up one stays until it expires, a withdrawn one is deleted.</summary>
+public sealed class InvitationRow
+{
+    public Guid Id { get; set; }
+
+    public Guid PartyId { get; set; }
+
+    public Guid InvitedBy { get; set; }
+
+    /// <summary>SHA-256 of the token, in hex.</summary>
+    public string TokenHash { get; set; } = "";
+
+    public DateTimeOffset ExpiresAt { get; set; }
+
+    public int UsesLeft { get; set; }
+}
+
 /// <summary>EF Core context for the accounts database, a SQLite file of its own (accounts-v1.md rule 6).</summary>
 public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : DbContext(options)
 {
@@ -65,6 +82,24 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
     public DbSet<PartyRow> Parties => Set<PartyRow>();
 
     public DbSet<MemberRow> Members => Set<MemberRow>();
+
+    public DbSet<InvitationRow> Invitations => Set<InvitationRow>();
+
+    /// <summary>Null when there is no such party or the account does not belong to it.</summary>
+    internal async Task<PartyRole?> RoleAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken) =>
+        await Members
+            .Where(m => m.PartyId == partyId && m.AccountId == accountId)
+            .Select(m => (PartyRole?)m.Role)
+            .SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>May this account do an owner's work in the party?</summary>
+    internal async Task<PartyAccess> OwnerAccessAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken) =>
+        await RoleAsync(accountId, partyId, cancellationToken) switch
+        {
+            PartyRole.Owner => PartyAccess.Allowed,
+            null => PartyAccess.NotFound,
+            _ => PartyAccess.OwnerOnly,
+        };
 
     /// <summary>Times are stored as Unix milliseconds, so SQLite can compare and sort them.</summary>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
@@ -117,6 +152,22 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             e.Property(r => r.AccountId).HasColumnName("account_id");
             e.Property(r => r.Role).HasColumnName("role").HasConversion<string>().HasMaxLength(16);
             e.Property(r => r.JoinedAt).HasColumnName("joined_at");
+        });
+
+        modelBuilder.Entity<InvitationRow>(e =>
+        {
+            e.ToTable("invitations");
+            e.HasKey(r => r.Id);
+            e.HasOne<PartyRow>().WithMany().HasForeignKey(r => r.PartyId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AccountRow>().WithMany().HasForeignKey(r => r.InvitedBy).OnDelete(DeleteBehavior.Cascade);
+            e.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(r => r.PartyId).HasColumnName("party_id");
+            e.Property(r => r.InvitedBy).HasColumnName("invited_by");
+            e.Property(r => r.TokenHash).HasColumnName("token_hash").HasMaxLength(64);
+            e.Property(r => r.ExpiresAt).HasColumnName("expires_at");
+            e.Property(r => r.UsesLeft).HasColumnName("uses_left");
+            e.HasIndex(r => r.TokenHash).IsUnique();
+            e.HasIndex(r => r.ExpiresAt);
         });
     }
 

@@ -8,7 +8,7 @@ namespace Checkme.Gateway.Accounts;
 /// <summary>Puts accounts (docs/accounts-v1.md) into the gateway. Called only with <c>Accounts:Enabled=true</c>.</summary>
 public static partial class AccountsSetup
 {
-    /// <summary>Rate limit per address for sign-in (rule 5).</summary>
+    /// <summary>Rate limit per address for sign-in and invitation calls together (rule 5).</summary>
     internal const string RateLimitPolicy = "accounts";
 
     public static void AddAccounts(this IServiceCollection services, IReverseProxyBuilder proxy, AccountsSettings settings)

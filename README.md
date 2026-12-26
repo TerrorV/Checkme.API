@@ -13,7 +13,7 @@ Requires the .NET 10 SDK. Persistence is a single SQLite file.
 | `Checkme.DAL.Abstract` | Persistence interfaces (`IListRepository`, `IStoreRepository`) |
 | `Checkme.DAL.Sqlite` | EF Core + SQLite implementation: tables `lists`, `items`, `changes`, `applied_ops` and `stores`, `store_sections`, `store_placements`, `store_applied_ops`; migrations in `Migrations/` |
 | `Checkme.Gateway` | Local stack origin (YARP): serves the built client, forwards `/api/v2`, `/health`, `/openapi` to Checkme.API and `/inventory` to InventoryService; with `Accounts:Enabled` also sign-in and households ([docs/accounts-v1.md](docs/accounts-v1.md)) |
-| `Checkme.Accounts` | Accounts, sessions and parties for the gateway: EF Core + a SQLite file of its own, tables `accounts`, `sessions`, `parties`, `members`; migrations in `Migrations/` |
+| `Checkme.Accounts` | Accounts, sessions, parties and invitations for the gateway: EF Core + a SQLite file of its own, tables `accounts`, `sessions`, `parties`, `members`, `invitations`; migrations in `Migrations/` |
 | `Checkme.BL.Tests`, `Checkme.DAL.Sqlite.Tests`, `Checkme.API.Tests`, `Checkme.Gateway.Tests` | xUnit tests (domain; repository on a temp SQLite file; in-memory API host; gateway against loopback upstreams) |
 
 ## Run
@@ -56,7 +56,7 @@ Settings of `Checkme.Gateway` (its own `appsettings.json`, environment variables
 | `Accounts:AllowInsecureHttp` | `false` | Test hosts only: permits an `http` origin; the session cookie is then without `Secure` and `__Host-`. |
 | `Accounts:TestSignIn` | `false` | Test hosts only, needs `AllowInsecureHttp`: anyone signs in under any name. Refused together with a real provider. |
 | `Accounts:Providers:<name>:*` | none | Reserved for real sign-in providers (CM-095); refused until then. |
-| `Accounts:RateLimit:PermitLimit`, `Accounts:RateLimit:Window` | `30`, `00:01:00` | Sign-in calls per client address, as the gateway sees it, per window; then `429` with `Retry-After`. |
+| `Accounts:RateLimit:PermitLimit`, `Accounts:RateLimit:Window` | `30`, `00:01:00` | Sign-in and invitation calls (counted together) per client address, as the gateway sees it, per window; then `429` with `Retry-After`. |
 
 ## Operations
 

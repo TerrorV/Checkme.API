@@ -18,6 +18,11 @@ internal static class AccountProblems
 
     public static IResult PartyExists() => Problem(StatusCodes.Status409Conflict, "party_exists", "The id is already in use.");
 
+    public static IResult LastOwner() => Problem(StatusCodes.Status409Conflict, "last_owner", "A party needs an owner.");
+
+    /// <summary>One answer for unknown, used up, expired and withdrawn: it tells a guesser nothing.</summary>
+    public static IResult InvitationInvalid() => Problem(StatusCodes.Status404NotFound, "invitation_invalid", "The invitation is not valid.");
+
     public static IResult TooLarge() => Problem(StatusCodes.Status413PayloadTooLarge, "too_large", "Request body too large.");
 
     public static IResult RateLimited() => Problem(StatusCodes.Status429TooManyRequests, "rate_limited", "Too many requests. Retry later.");

@@ -13,6 +13,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<SessionStore>();
         services.TryAddScoped<PartyStore>();
+        services.TryAddScoped<InvitationStore>();
         return services;
     }
 

@@ -24,6 +24,20 @@ public enum PartyAccess
     OwnerOnly,
 }
 
+public enum MemberChange
+{
+    Done,
+
+    /// <summary>No such party or member, or the caller does not belong to the party.</summary>
+    NotFound,
+
+    /// <summary>The caller is a member, and the call is an owner's.</summary>
+    OwnerOnly,
+
+    /// <summary>The party would be left without an owner.</summary>
+    LastOwner,
+}
+
 /// <summary>
 /// A person's own data and their parties. Every call takes the caller's account id and sees only the parties
 /// that account belongs to. Names must have passed <see cref="AccountNames.Normalize"/>.
@@ -88,7 +102,7 @@ public sealed class PartyStore(AccountsDbContext db, TimeProvider clock)
         }
 
         async Task<CreatePartyStatus> ExistingAsync() =>
-            await RoleAsync(accountId, partyId, cancellationToken) == PartyRole.Owner
+            await db.RoleAsync(accountId, partyId, cancellationToken) == PartyRole.Owner
                 ? CreatePartyStatus.AlreadyOwned
                 : CreatePartyStatus.IdTaken;
     }
@@ -117,10 +131,10 @@ public sealed class PartyStore(AccountsDbContext db, TimeProvider clock)
     public async Task<PartyAccess> RenameAsync(
         Guid accountId, Guid partyId, string name, CancellationToken cancellationToken)
     {
-        var role = await RoleAsync(accountId, partyId, cancellationToken);
-        if (role != PartyRole.Owner)
+        var access = await db.OwnerAccessAsync(accountId, partyId, cancellationToken);
+        if (access != PartyAccess.Allowed)
         {
-            return role is null ? PartyAccess.NotFound : PartyAccess.OwnerOnly;
+            return access;
         }
 
         await db.Parties.Where(p => p.Id == partyId)
@@ -128,9 +142,78 @@ public sealed class PartyStore(AccountsDbContext db, TimeProvider clock)
         return PartyAccess.Allowed;
     }
 
-    private async Task<PartyRole?> RoleAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken) =>
-        await db.Members
-            .Where(m => m.PartyId == partyId && m.AccountId == accountId)
-            .Select(m => (PartyRole?)m.Role)
-            .SingleOrDefaultAsync(cancellationToken);
+    /// <summary>Gives <paramref name="memberId"/> a role. The caller must be an owner; the last owner cannot step down.</summary>
+    public async Task<MemberChange> SetRoleAsync(
+        Guid accountId, Guid partyId, Guid memberId, PartyRole role, CancellationToken cancellationToken)
+    {
+        // The transaction holds SQLite's write lock from its start: two owners stepping down at once run one after
+        // the other, and the second one is the last.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var access = await db.OwnerAccessAsync(accountId, partyId, cancellationToken);
+        if (access != PartyAccess.Allowed)
+        {
+            return access == PartyAccess.OwnerOnly ? MemberChange.OwnerOnly : MemberChange.NotFound;
+        }
+
+        var current = await db.RoleAsync(memberId, partyId, cancellationToken);
+        if (current is null)
+        {
+            return MemberChange.NotFound;
+        }
+
+        if (current == PartyRole.Owner && role != PartyRole.Owner && await IsLastOwnerAsync(partyId, cancellationToken))
+        {
+            return MemberChange.LastOwner;
+        }
+
+        await db.Members.Where(m => m.PartyId == partyId && m.AccountId == memberId)
+            .ExecuteUpdateAsync(set => set.SetProperty(m => m.Role, role), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return MemberChange.Done;
+    }
+
+    /// <summary>
+    /// Takes <paramref name="memberId"/> out of the party: an owner anyone, a member only themselves. The last owner
+    /// cannot leave. When someone is removed by another person, the party's invitations are withdrawn too: the one
+    /// removed may know a token and would walk straight back in.
+    /// </summary>
+    public async Task<MemberChange> RemoveAsync(
+        Guid accountId, Guid partyId, Guid memberId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var callerRole = await db.RoleAsync(accountId, partyId, cancellationToken);
+        if (callerRole is null)
+        {
+            return MemberChange.NotFound;
+        }
+
+        if (callerRole != PartyRole.Owner && memberId != accountId)
+        {
+            return MemberChange.OwnerOnly;
+        }
+
+        var current = await db.RoleAsync(memberId, partyId, cancellationToken);
+        if (current is null)
+        {
+            return MemberChange.NotFound;
+        }
+
+        if (current == PartyRole.Owner && await IsLastOwnerAsync(partyId, cancellationToken))
+        {
+            return MemberChange.LastOwner;
+        }
+
+        await db.Members.Where(m => m.PartyId == partyId && m.AccountId == memberId).ExecuteDeleteAsync(cancellationToken);
+        if (memberId != accountId)
+        {
+            await db.Invitations.Where(i => i.PartyId == partyId).ExecuteDeleteAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return MemberChange.Done;
+    }
+
+    /// <summary>For a party of which one owner is known: is there no other?</summary>
+    private async Task<bool> IsLastOwnerAsync(Guid partyId, CancellationToken cancellationToken) =>
+        await db.Members.CountAsync(m => m.PartyId == partyId && m.Role == PartyRole.Owner, cancellationToken) == 1;
 }

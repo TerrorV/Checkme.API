@@ -325,6 +325,19 @@ public sealed class AccountsRulesTests
         Assert.Equal(HttpStatusCode.OK, (await browser.PatchAsJsonAsync(party, new { name = "Rodopi household" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await browser.PatchAsJsonAsync(Me, new { displayName = "Desislava" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync(party)).StatusCode);
+        // Invitations: made, looked at, accepted, refused, and the member removed again.
+        var invited = await (await browser.PostAsync($"{party}/invitations", null)).Json(HttpStatusCode.Created);
+        var invitation = invited.GetProperty("token").GetString()!;
+        var guest = await host.SignedIn("Kaloyan");
+        foreach (var call in new[] { "look", "accept" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await guest.PostAsJsonAsync($"/accounts/v1/invitations/{call}", new { token = invitation })).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await guest.PostAsJsonAsync($"/accounts/v1/invitations/{call}", new { token = "Guessed-token" })).StatusCode);
+        }
+
+        var guestId = (await (await guest.GetAsync(Me)).Json(HttpStatusCode.OK)).GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.OK, (await browser.PatchAsJsonAsync($"{party}/members/{guestId}", new { role = "owner" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync($"{party}/members/{guestId}")).StatusCode);
         // Calls that fail, and a forwarded one.
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PatchAsJsonAsync(Me, new { displayName = new[] { "Desislava" } })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PatchAsync(Me, new StringContent("{\"displayName\":\"Desislava", Encoding.UTF8, "application/json"))).StatusCode);
@@ -335,7 +348,7 @@ public sealed class AccountsRulesTests
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsJsonAsync(SignOut, new { everywhere = true })).StatusCode);
 
         var log = string.Join('\n', host.Log.Entries);
-        foreach (var secret in new[] { "Zlatomira", "Desislava", "Radostina", "Vitoshka", "Rodopi", token, "gateway-session" })
+        foreach (var secret in new[] { "Zlatomira", "Desislava", "Radostina", "Vitoshka", "Rodopi", "Kaloyan", "Guessed-token", invitation, token, "gateway-session" })
         {
             Assert.DoesNotContain(secret, log, StringComparison.OrdinalIgnoreCase);
         }
@@ -345,6 +358,7 @@ public sealed class AccountsRulesTests
         Assert.Contains("Request starting HTTP/1.1 POST", log);
         Assert.Contains("Debug Microsoft.EntityFrameworkCore.Database.Command", log);
         Assert.Contains("INSERT INTO \"accounts\"", log);
+        Assert.Contains("INSERT INTO \"invitations\"", log);
         Assert.Contains("Information Checkme.Gateway.Accounts: Account ", log);
     }
 

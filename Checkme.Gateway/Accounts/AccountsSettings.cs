@@ -19,7 +19,7 @@ public sealed class AccountsSettings
 
     public required string ConnectionString { get; init; }
 
-    /// <summary>Sign-in calls one address may make per <see cref="RateLimitWindow"/>.</summary>
+    /// <summary>Sign-in and invitation calls (together) one address may make per <see cref="RateLimitWindow"/>.</summary>
     public required int RateLimitPermits { get; init; }
 
     public required TimeSpan RateLimitWindow { get; init; }

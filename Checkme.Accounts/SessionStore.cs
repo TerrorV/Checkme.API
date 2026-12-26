@@ -1,6 +1,3 @@
-using System.Buffers.Text;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 
 namespace Checkme.Accounts;
@@ -17,8 +14,6 @@ public sealed class SessionStore(AccountsDbContext db, TimeProvider clock)
     /// <summary>A session in use is extended at most this often, so that reading does not mean writing.</summary>
     public static readonly TimeSpan RenewalInterval = TimeSpan.FromHours(1);
 
-    private const int TokenBytes = 32;
-
     /// <summary>
     /// Begins a session for the person known to <paramref name="provider"/> as <paramref name="subject"/>. The
     /// account is made at the first sign-in; <paramref name="firstDisplayName"/> is used only then.
@@ -32,11 +27,11 @@ public sealed class SessionStore(AccountsDbContext db, TimeProvider clock)
         var now = clock.GetUtcNow();
         await db.Sessions.Where(s => s.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
 
-        var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(TokenBytes));
+        var token = SecretToken.New();
         var row = new SessionRow
         {
             Id = Guid.NewGuid(),
-            TokenHash = Hash(token),
+            TokenHash = SecretToken.Hash(token),
             AccountId = accountId,
             CreatedAt = now,
             ExpiresAt = now + Lifetime,
@@ -49,7 +44,7 @@ public sealed class SessionStore(AccountsDbContext db, TimeProvider clock)
     /// <summary>The live session of <paramref name="token"/>, extended when due; null when unknown, ended or expired.</summary>
     public async Task<Session?> CheckAsync(string token, CancellationToken cancellationToken)
     {
-        var hash = Hash(token);
+        var hash = SecretToken.Hash(token);
         var now = clock.GetUtcNow();
         var found = await db.Sessions
             .Where(s => s.TokenHash == hash && s.ExpiresAt > now)
@@ -112,6 +107,4 @@ public sealed class SessionStore(AccountsDbContext db, TimeProvider clock)
             throw;
         }
     }
-
-    private static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }
