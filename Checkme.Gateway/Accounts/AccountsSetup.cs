@@ -59,6 +59,7 @@ public static partial class AccountsSetup
 
         app.UseRateLimiter();
         app.Use(app.Services.GetRequiredService<SessionCookie>().Middleware);
+        app.Use(DocumentGate.Middleware);
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning,

@@ -1,6 +1,6 @@
 # Accounts, households and shared documents - contract
 
-Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations. Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
+Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls". Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
 
 Accounts live in the gateway: it signs people in, keeps the session, knows who belongs where, and forwards calls to the services behind it. The services never see a session and the browser never sees a service key.
 
@@ -44,9 +44,9 @@ Base path `/accounts/v1`. All but the first four need a session: `401` (`signed_
 | `GET /parties/{p}/invitations`, `DELETE .../{id}` | owner | `200 Invitation[]`, open ones only; `204`, withdraws one, `404` when it is not open |
 | `POST /invitations/look { token }` | account | `200 { partyName, invitedBy }`; `404` (`invitation_invalid`) when unknown, used up, expired or withdrawn, without saying which |
 | `POST /invitations/accept { token }` | account | `200 Party`; already a member: `200`, no use counted, also when the invitation is used up by now (a repeated request); else `404` (`invitation_invalid`) as above |
-| `GET /parties/{p}/documents` | member | `200 Document[]` |
-| `PUT /parties/{p}/documents/{id} { kind, name, access, feedsInventory }` | member | `200` or `201`; repeatable. `409` (`other_party`) when another party has the document. `feedsInventory` is for lists only. |
-| `DELETE /parties/{p}/documents/{id}` | member | `204`; `ended`: nobody can open it any more, also not by link |
+| `GET /parties/{p}/documents` | member | `200 Document[]`, the oldest first, ended ones included |
+| `PUT /parties/{p}/documents/{id} { kind, name, access, feedsInventory }` | member | `201 Document`, or `200 Document` when the party has it already; repeatable. `409` (`other_party`) when another party has the document, ended or not. `feedsInventory` is for lists only: required there, absent or `false` for a store. The `kind` never changes (`400`). An ended document stays ended and unchanged: `200` with `ended: true`. |
+| `DELETE /parties/{p}/documents/{id}` | member | `204`; `ended`: nobody can open it any more, also not by link. Repeatable; `404` when the party has no such document. |
 
 Tokens travel in a body, never in a path or a query, so they are in no log. The app's link is `<origin>/#/join/{token}`.
 
@@ -54,12 +54,14 @@ Tokens travel in a body, never in a path or a query, so they are in no log. The 
 
 | Path | Rule |
 | --- | --- |
-| `/api/v2/lists/{id}/**`, `/api/v2/stores/{id}/**` | `access: members`: a session of a member, else `401` (`signed_out`) or `404`. `access: link`: anyone who has the ID, as today; no account needed. Ended: `404`. Not registered (made before accounts): anyone who has the ID, as today. |
-| `POST /api/v2/lists`, `POST /api/v2/stores` | A session, and an `id` already registered to a party of the caller; else `401` or `403` (`not_registered`). |
+| `/api/v2/lists/{id}/**`, `/api/v2/stores/{id}/**` | `access: members`: a session of a member, else `401` (`signed_out`) or `404`. `access: link`: anyone who has the ID, as today; no account needed. Ended, or registered as the other kind: `404`. Not registered (made before accounts): anyone who has the ID, as today. |
+| `POST /api/v2/lists`, `POST /api/v2/stores` | A session, and an `id` already registered to a party of the caller, as this kind and not ended; else `401` or `403` (`not_registered`). Only `id` and `name` of the body are forwarded; `400` and `413` as above. |
+| Any other path under `/api/v2` | `404`; so is a path in an unusual form (doubled or encoded slashes). |
 | `/parties/{p}/inventory/**` | A member. The prefix is removed; the gateway adds the service key, `X-Party-Id`, `X-Member-Id` and `X-Member-Role`. |
 | `/inventory/**` | `404` with accounts on. |
 
 - The gateway removes `X-Api-Key`, `X-Party-Id`, `X-Member-Id` and `X-Member-Role` from every incoming request before it adds its own, and never forwards the session cookie.
+- A changing call that a session opens (`access: members`, and creating) needs the `Origin` of rule 2: `403` (`bad_origin`). One to a list or store shared by link uses no session and needs none.
 - `/api/internal/**` of InventoryService is never forwarded.
 - An open event stream of a document whose access changed may live on until it reconnects: it carries version numbers only, and the read that follows is checked.
 
@@ -70,7 +72,7 @@ Tokens travel in a body, never in a path or a query, so they are in no log. The 
 3. `Accounts:PublicOrigin` must be `https`, except with `Accounts:AllowInsecureHttp=true` (test hosts; the cookie is then without `Secure` and prefix, and a warning is logged at each start).
 4. Test sign-in (`Accounts:TestSignIn=true`) offers a provider `test` that takes any name. The gateway refuses to start when it is on together with a real provider or without `AllowInsecureHttp`.
 5. Rate limits per address on sign-in and invitation calls, counted together (`429`).
-6. Accounts, sessions, parties and documents are in a SQLite file of their own. Session and invitation tokens are stored as hashes. Logs hold IDs, never names, tokens or cookies.
+6. Accounts, sessions, parties and documents are in a SQLite file of their own. Session and invitation tokens are stored as hashes. Logs hold IDs, never names, tokens or cookies; the gateway's own entries leave out the IDs of documents, because for one shared by link the ID is the secret.
 
 ## What InventoryService gets
 

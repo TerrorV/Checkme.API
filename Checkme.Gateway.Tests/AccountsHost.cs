@@ -80,7 +80,7 @@ public sealed class AccountsHost : IDisposable
     /// <summary>Starts the gateway on a real socket instead of the in-memory server. Call before anything else.</summary>
     public void UseKestrel()
     {
-        _factory.UseKestrel(0);
+        _factory.UseKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, 0));
         _factory.StartServer();
         _onSocket = true;
     }

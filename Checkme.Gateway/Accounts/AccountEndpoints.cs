@@ -36,6 +36,9 @@ internal static partial class AccountEndpoints
         signedIn.MapPatch("/parties/{partyId:guid}", RenameParty);
         signedIn.MapPatch("/parties/{partyId:guid}/members/{memberId:guid}", SetMemberRole);
         signedIn.MapDelete("/parties/{partyId:guid}/members/{memberId:guid}", RemoveMember);
+        signedIn.MapGet("/parties/{partyId:guid}/documents", ListDocuments);
+        signedIn.MapPut("/parties/{partyId:guid}/documents/{documentId:guid}", RegisterDocument);
+        signedIn.MapDelete("/parties/{partyId:guid}/documents/{documentId:guid}", EndDocument);
 
         var invitations = signedIn.MapGroup("").RequireRateLimiting(AccountsSetup.RateLimitPolicy);
         invitations.MapPost("/parties/{partyId:guid}/invitations", CreateInvitation);
@@ -59,25 +62,39 @@ internal static partial class AccountEndpoints
 
         if (!HttpMethods.IsGet(context.Request.Method))
         {
-            var settings = context.RequestServices.GetRequiredService<AccountsSettings>();
-            if (context.Request.Headers.Origin is not [{ } origin] || origin != settings.PublicOrigin)
+            if (!IsFromApp(context))
             {
                 return AccountProblems.BadOrigin();
             }
 
-            if (context.Request.ContentLength > MaxRequestBodyBytes)
+            if (LimitBody(context) is { } tooLarge)
             {
-                return AccountProblems.TooLarge();
-            }
-
-            // A body without a declared length is cut off by the server.
-            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-            {
-                limit.MaxRequestBodySize = MaxRequestBodyBytes;
+                return tooLarge;
             }
         }
 
         return await next(invocation);
+    }
+
+    /// <summary>Rule 2: does the browser say that the call comes from the app's own pages?</summary>
+    internal static bool IsFromApp(HttpContext context) =>
+        context.Request.Headers.Origin is [{ } origin]
+        && origin == context.RequestServices.GetRequiredService<AccountsSettings>().PublicOrigin;
+
+    /// <summary>Refuses a body over <see cref="MaxRequestBodyBytes"/>; one without a declared length is cut off by the server.</summary>
+    internal static IResult? LimitBody(HttpContext context)
+    {
+        if (context.Request.ContentLength > MaxRequestBodyBytes)
+        {
+            return AccountProblems.TooLarge();
+        }
+
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+        {
+            limit.MaxRequestBodySize = MaxRequestBodyBytes;
+        }
+
+        return null;
     }
 
     private static async ValueTask<object?> RequireSession(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next) =>
@@ -385,7 +402,7 @@ internal static partial class AccountEndpoints
     private static Guid Caller(HttpContext context) => context.Features.GetRequiredFeature<Session>().AccountId;
 
     /// <summary>Read by hand, because the framework's own binding answers a bad body without a <c>code</c>.</summary>
-    private static async Task<(T? Body, IResult? Problem)> ReadBody<T>(HttpRequest request, CancellationToken cancellationToken)
+    internal static async Task<(T? Body, IResult? Problem)> ReadBody<T>(HttpRequest request, CancellationToken cancellationToken)
         where T : class
     {
         if (!request.HasJsonContentType())

@@ -72,6 +72,30 @@ public sealed class InvitationRow
     public int UsesLeft { get; set; }
 }
 
+/// <summary>
+/// Table <c>documents</c>: a list or store of Checkme.API and the party it belongs to. Rows are never deleted: an id
+/// without a row counts as made before accounts, and is open to anyone who has it.
+/// </summary>
+public sealed class DocumentRow
+{
+    public Guid Id { get; set; }
+
+    /// <summary>Not a foreign key: an ended document outlives its party.</summary>
+    public Guid PartyId { get; set; }
+
+    public DocumentKind Kind { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public DocumentAccess Access { get; set; }
+
+    public bool FeedsInventory { get; set; }
+
+    public bool Ended { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
 /// <summary>EF Core context for the accounts database, a SQLite file of its own (accounts-v1.md rule 6).</summary>
 public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : DbContext(options)
 {
@@ -84,6 +108,8 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
     public DbSet<MemberRow> Members => Set<MemberRow>();
 
     public DbSet<InvitationRow> Invitations => Set<InvitationRow>();
+
+    public DbSet<DocumentRow> Documents => Set<DocumentRow>();
 
     /// <summary>Null when there is no such party or the account does not belong to it.</summary>
     internal async Task<PartyRole?> RoleAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken) =>
@@ -168,6 +194,21 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             e.Property(r => r.UsesLeft).HasColumnName("uses_left");
             e.HasIndex(r => r.TokenHash).IsUnique();
             e.HasIndex(r => r.ExpiresAt);
+        });
+
+        modelBuilder.Entity<DocumentRow>(e =>
+        {
+            e.ToTable("documents");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(r => r.PartyId).HasColumnName("party_id");
+            e.Property(r => r.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16);
+            e.Property(r => r.Name).HasColumnName("name").HasMaxLength(DocumentRequest.MaxNameLength);
+            e.Property(r => r.Access).HasColumnName("access").HasConversion<string>().HasMaxLength(16);
+            e.Property(r => r.FeedsInventory).HasColumnName("feeds_inventory");
+            e.Property(r => r.Ended).HasColumnName("ended");
+            e.Property(r => r.CreatedAt).HasColumnName("created_at");
+            e.HasIndex(r => r.PartyId);
         });
     }
 

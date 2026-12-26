@@ -14,11 +14,16 @@ internal static class AccountProblems
 
     public static IResult OwnerOnly() => Problem(StatusCodes.Status403Forbidden, "owner_only", "Only an owner can do this.");
 
+    public static IResult NotRegistered() =>
+        Problem(StatusCodes.Status403Forbidden, "not_registered", "Register the id to a party of yours first.");
+
     public static IResult NotFound() => Problem(StatusCodes.Status404NotFound, "not_found", "Not found.");
 
     public static IResult PartyExists() => Problem(StatusCodes.Status409Conflict, "party_exists", "The id is already in use.");
 
     public static IResult LastOwner() => Problem(StatusCodes.Status409Conflict, "last_owner", "A party needs an owner.");
+
+    public static IResult OtherParty() => Problem(StatusCodes.Status409Conflict, "other_party", "Another party has this document.");
 
     /// <summary>One answer for unknown, used up, expired and withdrawn: it tells a guesser nothing.</summary>
     public static IResult InvitationInvalid() => Problem(StatusCodes.Status404NotFound, "invitation_invalid", "The invitation is not valid.");

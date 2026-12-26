@@ -21,6 +21,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Checkme.Gateway\Checkme.Gateway.csproj" />
+    <!-- Built only, for CheckmeApiProcess: it runs from its own output folder. Its appsettings.json must not land here,
+         where the gateway's is. -->
+    <ProjectReference Include="..\Checkme.API\Checkme.API.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
 </Project>

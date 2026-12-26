@@ -338,17 +338,24 @@ public sealed class AccountsRulesTests
         var guestId = (await (await guest.GetAsync(Me)).Json(HttpStatusCode.OK)).GetProperty("id").GetString();
         Assert.Equal(HttpStatusCode.OK, (await browser.PatchAsJsonAsync($"{party}/members/{guestId}", new { role = "owner" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync($"{party}/members/{guestId}")).StatusCode);
+        // Documents: registered, changed, listed, refused and ended.
+        var document = $"{party}/documents/{Guid.NewGuid()}";
+        Assert.Equal(HttpStatusCode.Created, (await browser.PutAsJsonAsync(document, new { kind = "list", name = "Perelik", access = "members", feedsInventory = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await browser.PutAsJsonAsync(document, new { kind = "list", name = "Snezhanka", access = "link", feedsInventory = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PutAsJsonAsync(document, new { kind = "store", name = "Snezhanka", access = "link" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync($"{party}/documents")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync(document)).StatusCode);
         // Calls that fail, and a forwarded one.
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PatchAsJsonAsync(Me, new { displayName = new[] { "Desislava" } })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PatchAsync(Me, new StringContent("{\"displayName\":\"Desislava", Encoding.UTF8, "application/json"))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await AccountsHost.SignIn(browser, "Zlatomira" + new string('x', 60))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v2/lists/abc")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync($"/api/v2/lists/{Guid.NewGuid()}")).StatusCode);
         // Two first sign-ins at once: one of them runs into the unique index.
         await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => AccountsHost.SignIn(host.Browser(), "Radostina")));
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsJsonAsync(SignOut, new { everywhere = true })).StatusCode);
 
         var log = string.Join('\n', host.Log.Entries);
-        foreach (var secret in new[] { "Zlatomira", "Desislava", "Radostina", "Vitoshka", "Rodopi", "Kaloyan", "Guessed-token", invitation, token, "gateway-session" })
+        foreach (var secret in new[] { "Zlatomira", "Desislava", "Radostina", "Vitoshka", "Rodopi", "Kaloyan", "Perelik", "Snezhanka", "Guessed-token", invitation, token, "gateway-session" })
         {
             Assert.DoesNotContain(secret, log, StringComparison.OrdinalIgnoreCase);
         }
@@ -374,7 +381,7 @@ public sealed class AccountsRulesTests
 
         async Task<string> Forwarded(string cookie)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v2/lists/abc");
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v2/lists/{Guid.NewGuid()}");
             request.Headers.Add("Cookie", cookie);
             using var response = await browser.SendAsync(request);
             return await response.Content.ReadAsStringAsync();

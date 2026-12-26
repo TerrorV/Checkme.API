@@ -36,6 +36,46 @@ public sealed record InvitationPreview(string PartyName, string InvitedBy);
 /// <param name="Joined">False when the person was a member already.</param>
 public sealed record AcceptedInvitation(Guid InvitationId, Guid PartyId, bool Joined);
 
+[JsonConverter(typeof(JsonStringEnumConverter<DocumentKind>))]
+public enum DocumentKind
+{
+    [JsonStringEnumMemberName("list")]
+    List,
+
+    [JsonStringEnumMemberName("store")]
+    Store,
+}
+
+/// <summary>Who may open a document.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<DocumentAccess>))]
+public enum DocumentAccess
+{
+    /// <summary>The members of its party.</summary>
+    [JsonStringEnumMemberName("members")]
+    Members,
+
+    /// <summary>Anyone who has its id.</summary>
+    [JsonStringEnumMemberName("link")]
+    Link,
+}
+
+/// <summary>A list or a store of Checkme.API, registered to a party.</summary>
+/// <param name="Ended">Nobody can open it any more.</param>
+public sealed record Document(Guid Id, DocumentKind Kind, string Name, DocumentAccess Access, bool FeedsInventory, bool Ended);
+
+/// <summary>What a member wants a document to be. The name must have passed <see cref="NormalizeName"/>.</summary>
+public sealed record DocumentRequest(Guid Id, DocumentKind Kind, string Name, DocumentAccess Access, bool FeedsInventory)
+{
+    public const int MaxNameLength = 100;
+
+    /// <summary>The trimmed name, or null when it has not 1 to <see cref="MaxNameLength"/> characters.</summary>
+    public static string? NormalizeName(string? name) =>
+        name?.Trim() is { Length: >= 1 and <= MaxNameLength } trimmed ? trimmed : null;
+}
+
+/// <summary>A registered document as seen by one caller, who may be nobody known.</summary>
+public sealed record DocumentGrant(DocumentKind Kind, DocumentAccess Access, bool Ended, bool CallerIsMember);
+
 /// <summary>A valid session. Its token is known to the browser only.</summary>
 /// <param name="Renewed">The session was just extended, so the browser's cookie has to be extended too.</param>
 public sealed record Session(Guid Id, Guid AccountId, bool Renewed);
