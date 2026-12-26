@@ -1,10 +1,34 @@
+using System.Text.RegularExpressions;
+
 namespace Checkme.Gateway.Accounts;
+
+/// <summary>
+/// A provider people sign in with, <c>Accounts:Providers:{Name}</c>. A class and not a record, so that its secret is
+/// in no <c>ToString()</c>.
+/// </summary>
+public sealed class ProviderSettings
+{
+    /// <summary>The one provider that speaks its own dialect of OAuth; all others speak OpenID Connect.</summary>
+    public const string Facebook = "facebook";
+
+    /// <summary>Part of the addresses <c>/accounts/v1/signin/{Name}</c> and <c>.../callback</c>.</summary>
+    public required string Name { get; init; }
+
+    public required string DisplayName { get; init; }
+
+    /// <summary>Where the OpenID Connect discovery document is; null for <see cref="Facebook"/>.</summary>
+    public required string? Authority { get; init; }
+
+    public required string ClientId { get; init; }
+
+    public required string ClientSecret { get; init; }
+}
 
 /// <summary>
 /// Configuration section <c>Accounts</c> plus <c>ConnectionStrings:Accounts</c>, checked at start (accounts-v1.md
 /// rules 3 to 5): a gateway that would sign people in insecurely does not start.
 /// </summary>
-public sealed class AccountsSettings
+public sealed partial class AccountsSettings
 {
     public const string Section = "Accounts";
 
@@ -16,6 +40,9 @@ public sealed class AccountsSettings
 
     /// <summary>Offers the provider <c>test</c>, which takes any name.</summary>
     public required bool TestSignIn { get; init; }
+
+    /// <summary>The real providers, in alphabetical order.</summary>
+    public required IReadOnlyList<ProviderSettings> Providers { get; init; }
 
     public required string ConnectionString { get; init; }
 
@@ -36,8 +63,8 @@ public sealed class AccountsSettings
 
         var allowInsecureHttp = section.GetValue("AllowInsecureHttp", false);
         var testSignIn = section.GetValue("TestSignIn", false);
-        var hasRealProvider = section.GetSection("Providers").GetChildren().Any();
-        if (testSignIn && hasRealProvider)
+        var configuredProviders = section.GetSection("Providers").GetChildren().ToList();
+        if (testSignIn && configuredProviders.Count > 0)
         {
             throw Refused("Accounts:TestSignIn lets anyone in under any name and cannot be on together with a real provider (Accounts:Providers).");
         }
@@ -47,11 +74,7 @@ public sealed class AccountsSettings
             throw Refused("Accounts:TestSignIn lets anyone in under any name; it is for test hosts only and needs Accounts:AllowInsecureHttp=true.");
         }
 
-        if (hasRealProvider)
-        {
-            throw Refused("Accounts:Providers is set, but this version has no real providers yet (CM-095).");
-        }
-
+        var providers = configuredProviders.ConvertAll(provider => ReadProvider(provider, allowInsecureHttp));
         var connectionString = configuration.GetConnectionString("Accounts");
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -70,11 +93,56 @@ public sealed class AccountsSettings
             PublicOrigin = ReadOrigin(section["PublicOrigin"], allowInsecureHttp),
             AllowInsecureHttp = allowInsecureHttp,
             TestSignIn = testSignIn,
+            Providers = providers,
             ConnectionString = connectionString,
             RateLimitPermits = permits,
             RateLimitWindow = window,
         };
     }
+
+    private static ProviderSettings ReadProvider(IConfigurationSection section, bool allowInsecureHttp)
+    {
+        var name = section.Key;
+        if (!ProviderName().IsMatch(name) || name == "test")
+        {
+            throw Refused($"{section.Path}: a provider's name is part of an address and has 1 to 32 of a-z, 0-9 and '-'; 'test' is taken.");
+        }
+
+        var authority = section["Authority"];
+        if (name == ProviderSettings.Facebook)
+        {
+            if (!string.IsNullOrWhiteSpace(authority))
+            {
+                throw Refused($"{section.Path}:Authority: Facebook has none. Name an OpenID Connect provider differently.");
+            }
+
+            authority = null;
+        }
+        else if (!Uri.TryCreate(authority, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttps && !(allowInsecureHttp && uri.Scheme == Uri.UriSchemeHttp))
+            || uri.Query.Length > 0 || uri.Fragment.Length > 0 || uri.UserInfo.Length > 0)
+        {
+            throw Refused($"{section.Path}:Authority must be the https address of the OpenID Connect provider, such as https://accounts.google.com.");
+        }
+
+        return new ProviderSettings
+        {
+            Name = name,
+            DisplayName = section["DisplayName"] is { } displayName && !string.IsNullOrWhiteSpace(displayName)
+                ? displayName.Trim()
+                : char.ToUpperInvariant(name[0]) + name[1..],
+            Authority = authority,
+            ClientId = Required("ClientId"),
+            ClientSecret = Required("ClientSecret"),
+        };
+
+        string Required(string key) => section[key] is { } value && !string.IsNullOrWhiteSpace(value)
+            ? value.Trim()
+            : throw Refused($"{section.Path}:{key} is not configured.");
+    }
+
+    [GeneratedRegex(@"\A[a-z0-9][a-z0-9-]{0,31}\z")]
+    private static partial Regex ProviderName();
 
     /// <summary>Brings the origin into the form browsers send: lower case, IDN as punycode, no default port.</summary>
     private static string ReadOrigin(string? configured, bool allowInsecureHttp)

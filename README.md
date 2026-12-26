@@ -12,7 +12,7 @@ Requires the .NET 10 SDK. Persistence is a single SQLite file.
 | `Checkme.BL`, `Checkme.BL.Abstract` | Domain logic and its types (pure code, no I/O) |
 | `Checkme.DAL.Abstract` | Persistence interfaces (`IListRepository`, `IStoreRepository`) |
 | `Checkme.DAL.Sqlite` | EF Core + SQLite implementation: tables `lists`, `items`, `changes`, `applied_ops` and `stores`, `store_sections`, `store_placements`, `store_applied_ops`; migrations in `Migrations/` |
-| `Checkme.Gateway` | Local stack origin (YARP): serves the built client, forwards `/api/v2`, `/health`, `/openapi` to Checkme.API and `/inventory` to InventoryService; with `Accounts:Enabled` also sign-in, households and who may open which list or store ([docs/accounts-v1.md](docs/accounts-v1.md)) |
+| `Checkme.Gateway` | Local stack origin (YARP): serves the built client, forwards `/api/v2`, `/health`, `/openapi` to Checkme.API and `/inventory` to InventoryService; with `Accounts:Enabled` also sign-in (test, OpenID Connect, Facebook), households and who may open which list or store ([docs/accounts-v1.md](docs/accounts-v1.md)) |
 | `Checkme.Accounts` | Accounts, sessions, parties, invitations and the document registry for the gateway: EF Core + a SQLite file of its own, tables `accounts`, `sessions`, `parties`, `members`, `invitations`, `documents`; migrations in `Migrations/` |
 | `Checkme.BL.Tests`, `Checkme.DAL.Sqlite.Tests`, `Checkme.API.Tests`, `Checkme.Gateway.Tests` | xUnit tests (domain; repository on a temp SQLite file; in-memory API host; gateway against loopback upstreams and against the real Checkme.API as a process) |
 
@@ -55,8 +55,12 @@ Settings of `Checkme.Gateway` (its own `appsettings.json`, environment variables
 | `ConnectionStrings:Accounts` | none, required | SQLite file for accounts, e.g. `Data Source=/path/accounts.db`; created and upgraded at start. Its own file, not that of Checkme.API. |
 | `Accounts:AllowInsecureHttp` | `false` | Test hosts only: permits an `http` origin; the session cookie is then without `Secure` and `__Host-`. |
 | `Accounts:TestSignIn` | `false` | Test hosts only, needs `AllowInsecureHttp`: anyone signs in under any name. Refused together with a real provider. |
-| `Accounts:Providers:<name>:*` | none | Reserved for real sign-in providers (CM-095); refused until then. |
+| `Accounts:Providers:<name>:Authority` | none, required | Address of an OpenID Connect provider, e.g. `https://accounts.google.com`. `<name>` (a-z, 0-9, `-`) is part of the address the provider sends people back to. Not for the name `facebook`, which is Facebook Login. |
+| `Accounts:Providers:<name>:ClientId`, `...:ClientSecret` | none, required | As given by the provider (Facebook: App ID and App Secret). The secret belongs in the environment, never in a file of this repo. |
+| `Accounts:Providers:<name>:DisplayName` | the name, capitalised | What the app calls the provider. |
 | `Accounts:RateLimit:PermitLimit`, `Accounts:RateLimit:Window` | `30`, `00:01:00` | Sign-in and invitation calls (counted together) per client address, as the gateway sees it, per window; then `429` with `Retry-After`. |
+
+How to register the app with Google, Facebook, Okta or another provider, and what the log says when a sign-in fails: [docs/sign-in-providers.md](docs/sign-in-providers.md).
 
 ## Operations
 

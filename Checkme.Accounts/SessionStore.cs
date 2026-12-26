@@ -15,7 +15,8 @@ public sealed class SessionStore(AccountsDbContext db, TimeProvider clock)
     public static readonly TimeSpan RenewalInterval = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// Begins a session for the person known to <paramref name="provider"/> as <paramref name="subject"/>. The
+    /// Begins a session for the person known to <paramref name="provider"/> as <paramref name="subject"/>. For an
+    /// OpenID Connect provider that is its issuer: a subject means nothing without the issuer that gave it. The
     /// account is made at the first sign-in; <paramref name="firstDisplayName"/> is used only then.
     /// </summary>
     public async Task<NewSession> BeginAsync(

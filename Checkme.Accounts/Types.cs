@@ -91,4 +91,20 @@ public static class AccountNames
     /// <summary>The trimmed name, or null when it has not 1 to <see cref="MaxLength"/> characters.</summary>
     public static string? Normalize(string? name) =>
         name?.Trim() is { Length: >= 1 and <= MaxLength } trimmed ? trimmed : null;
+
+    /// <summary>
+    /// The first display name of someone a provider calls <paramref name="name"/>: cut to length, and a stand-in when
+    /// there is none or when it is an e-mail address, which some providers use as a name and we do not keep.
+    /// </summary>
+    public static string FromProvider(string? name)
+    {
+        var trimmed = name?.Trim() ?? "";
+        if (trimmed.Length > MaxLength)
+        {
+            // Not through the middle of a character made of two code units.
+            trimmed = trimmed[..(char.IsHighSurrogate(trimmed[MaxLength - 1]) ? MaxLength - 1 : MaxLength)].TrimEnd();
+        }
+
+        return trimmed.Length == 0 || trimmed.Contains('@') ? "New member" : trimmed;
+    }
 }

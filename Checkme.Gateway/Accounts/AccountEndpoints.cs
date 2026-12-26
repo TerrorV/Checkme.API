@@ -19,8 +19,11 @@ internal static partial class AccountEndpoints
         var open = app.MapGroup("/accounts/v1").AddEndpointFilter(Guard);
         open.MapGet("/providers", () => Results.Ok(settings.TestSignIn
             ? new[] { new ProviderDto(TestProvider, "Test sign-in") }
-            : []));
+            : settings.Providers.Select(provider => new ProviderDto(provider.Name, provider.DisplayName))));
         open.MapGet("/signin/{provider}", SignIn).RequireRateLimiting(AccountsSetup.RateLimitPolicy);
+        // A configured provider's own handler answers before this endpoint is reached (ProviderSignIn). It is here so
+        // that these calls are counted too (rule 5), and for the providers that do not exist.
+        open.MapGet("/signin/{provider}/callback", AccountProblems.NotFound).RequireRateLimiting(AccountsSetup.RateLimitPolicy);
         if (settings.TestSignIn)
         {
             open.MapPost("/signin/" + TestProvider, TestSignIn).RequireRateLimiting(AccountsSetup.RateLimitPolicy);
@@ -101,15 +104,21 @@ internal static partial class AccountEndpoints
         invocation.HttpContext.Features.Get<Session>() is null ? AccountProblems.SignedOut() : await next(invocation);
 
     /// <summary>Sends the browser to the provider. The test provider is a page of the gateway asking for a name.</summary>
-    private static IResult SignIn(string provider, string? returnUrl, HttpResponse response, AccountsSettings settings)
+    private static async Task<IResult> SignIn(string provider, string? returnUrl, HttpContext context, AccountsSettings settings)
     {
+        if (settings.Providers.Any(configured => configured.Name == provider))
+        {
+            await ProviderSignIn.SendToProviderAsync(context, provider, returnUrl);
+            return Results.Empty;
+        }
+
         if (!settings.TestSignIn || provider != TestProvider)
         {
             return AccountProblems.NotFound();
         }
 
         // The name is posted, not put into the address, because addresses end up in logs.
-        response.Headers.ContentSecurityPolicy = "default-src 'none'; form-action 'self'; frame-ancestors 'none'";
+        context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; form-action 'self'; frame-ancestors 'none'";
         return Results.Content(
             $"""
             <!doctype html>
@@ -129,8 +138,7 @@ internal static partial class AccountEndpoints
             "text/html; charset=utf-8");
     }
 
-    private static async Task<IResult> TestSignIn(
-        HttpContext context, SessionStore sessions, SessionCookie cookie, ILoggerFactory loggers, CancellationToken cancellationToken)
+    private static async Task<IResult> TestSignIn(HttpContext context, CancellationToken cancellationToken)
     {
         if (!context.Request.HasFormContentType)
         {
@@ -156,17 +164,26 @@ internal static partial class AccountEndpoints
             return AccountProblems.Invalid("name", InvalidName);
         }
 
-        var session = await sessions.BeginAsync(TestProvider, name, name, cancellationToken);
+        await BeginSession(context, TestProvider, issuer: TestProvider, subject: name, firstDisplayName: name);
+        context.Response.Headers.Location = ReturnUrl.Local(form["returnUrl"]);
+        return Results.StatusCode(StatusCodes.Status303SeeOther);
+    }
+
+    /// <summary>Signs this browser in as the person whom <paramref name="issuer"/> knows as <paramref name="subject"/>.</summary>
+    internal static async Task BeginSession(
+        HttpContext context, string provider, string issuer, string subject, string firstDisplayName)
+    {
+        var services = context.RequestServices;
+        var sessions = services.GetRequiredService<SessionStore>();
+        var session = await sessions.BeginAsync(issuer, subject, firstDisplayName, context.RequestAborted);
         if (context.Features.Get<Session>() is { } previous)
         {
             // This browser's cookie is replaced, so nobody could end the old session any more.
-            await sessions.EndAsync(previous, everywhere: false, cancellationToken);
+            await sessions.EndAsync(previous, everywhere: false, context.RequestAborted);
         }
 
-        cookie.Write(context.Response, session.Token);
-        LogSignedIn(Logger(loggers), session.AccountId, TestProvider);
-        context.Response.Headers.Location = ReturnUrl.Local(form["returnUrl"]);
-        return Results.StatusCode(StatusCodes.Status303SeeOther);
+        services.GetRequiredService<SessionCookie>().Write(context.Response, session.Token);
+        LogSignedIn(Logger(services.GetRequiredService<ILoggerFactory>()), session.AccountId, provider);
     }
 
     private static async Task<IResult> SignOut(

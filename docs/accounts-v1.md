@@ -1,6 +1,6 @@
 # Accounts, households and shared documents - contract
 
-Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls". Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
+Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)). Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
 
 Accounts live in the gateway: it signs people in, keeps the session, knows who belongs where, and forwards calls to the services behind it. The services never see a session and the browser never sees a service key.
 
@@ -8,7 +8,7 @@ With `Accounts:Enabled=false` (the default) nothing on this page exists and the 
 
 ## Words
 
-- **Account**: one person, known by provider and the provider's subject. We store that pair and a display name. No password, no e-mail address, no provider token. Two providers are two accounts; they are never joined because an e-mail address matches.
+- **Account**: one person, known by provider and the provider's subject. For an OpenID Connect provider "provider" is the issuer in its ID token, not the name it has in our configuration. We store that pair and a display name. The first display name is the provider's `name`, cut to 60 characters; `New member` when there is none or when it holds an `@`. Later changes at the provider are not taken over. No password, no e-mail address, no provider token. Two providers are two accounts; they are never joined because an e-mail address matches.
 - **Party**: a household or a business; "household" in the app. An individual is a party of one. A person can belong to several.
 - **Document**: a list or a store of Checkme.API, registered to one party.
 
@@ -24,12 +24,13 @@ Document   { id: guid, kind: "list" | "store", name: string(1..100), access: "me
 
 ## Endpoints
 
-Base path `/accounts/v1`. All but the first four need a session: `401` (`signed_out`). A party the caller does not belong to is a `404`, never a `403`. A member doing an owner's work: `403` (`owner_only`).
+Base path `/accounts/v1`. All but the first five need a session: `401` (`signed_out`). A party the caller does not belong to is a `404`, never a `403`. A member doing an owner's work: `403` (`owner_only`).
 
 | Call | Who | Result |
 | --- | --- | --- |
 | `GET /providers` | anyone | `200 [{ name, displayName }]`, those that are configured |
-| `GET /signin/{provider}?returnUrl=` | anyone | Redirect to the provider and back. `returnUrl` is a path on this origin, anything else (also with a backslash or a control character) is replaced by `/`. It is part of an address and so ends up in logs: never put an invitation token in it. An unknown provider: `404`. |
+| `GET /signin/{provider}?returnUrl=` | anyone | Redirect to the provider and back. `returnUrl` is a path on this origin, anything else (also with a backslash or a control character) is replaced by `/`. It is part of an address and so ends up in logs: never put an invitation token in it. An unknown provider: `404`. Back at `returnUrl` the person is signed in, or the address has one more query parameter (before the `#`): `signin=cancelled` when the person or the provider said no, `signin=failed` for everything else, such as a provider that cannot be reached. The app shows a text for it and removes it from the address. A session the browser had goes on in both cases. |
+| `GET /signin/{provider}/callback` | the provider | Where a real provider sends the browser back to; this address is registered there. Redirects to `returnUrl` as above; without a valid `state` begun in the same browser within 15 minutes: to `/?signin=failed`. |
 | `POST /signin/test` form `name`, `returnUrl` | anyone | Only with test sign-in: `GET /signin/test` is a page with this form, because a name in an address would end up in logs. `303` to `returnUrl`; the same name is the same account. |
 | `POST /signout` body `{ everywhere?: bool }` | anyone | `204`; `everywhere` ends every session of the account |
 | `GET /me`, `PATCH /me { displayName }` | account | `200 Me` |
@@ -72,7 +73,7 @@ Tokens travel in a body, never in a path or a query, so they are in no log. The 
 3. `Accounts:PublicOrigin` must be `https`, except with `Accounts:AllowInsecureHttp=true` (test hosts; the cookie is then without `Secure` and prefix, and a warning is logged at each start).
 4. Test sign-in (`Accounts:TestSignIn=true`) offers a provider `test` that takes any name. The gateway refuses to start when it is on together with a real provider or without `AllowInsecureHttp`.
 5. Rate limits per address on sign-in and invitation calls, counted together (`429`).
-6. Accounts, sessions, parties and documents are in a SQLite file of their own. Session and invitation tokens are stored as hashes. Logs hold IDs, never names, tokens or cookies; the gateway's own entries leave out the IDs of documents, because for one shared by link the ID is the secret.
+6. Accounts, sessions, parties and documents are in a SQLite file of their own. Session and invitation tokens are stored as hashes. Logs hold IDs, never names, tokens or cookies; the gateway's own entries leave out the IDs of documents, because for one shared by link the ID is the secret. The address of a callback holds the provider's one-time code and our `state`; both are worthless without the client secret and the cookies of that browser. A failed sign-in is logged with an error code, never with the provider's text.
 
 ## What InventoryService gets
 

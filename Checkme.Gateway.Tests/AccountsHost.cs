@@ -27,10 +27,17 @@ public sealed class AccountsHost : IDisposable
 
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("checkme-accounts-");
     private readonly WebApplicationFactory<Program> _factory;
+    private readonly Action<IServiceCollection> _configureServices;
     private bool _onSocket;
 
     public AccountsHost(params (string Key, string? Value)[] settings)
+        : this(_ => { }, settings)
     {
+    }
+
+    public AccountsHost(Action<IServiceCollection> configureServices, (string Key, string? Value)[] settings)
+    {
+        _configureServices = configureServices;
         File.WriteAllText(Path.Combine(_folder.FullName, "index.html"), "shell");
         _factory = Create(settings);
     }
@@ -74,6 +81,7 @@ public sealed class AccountsHost : IDisposable
             {
                 services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
                 services.AddSingleton<IStartupFilter, AddressFilter>();
+                _configureServices(services);
             });
         });
 
@@ -86,12 +94,14 @@ public sealed class AccountsHost : IDisposable
     }
 
     /// <summary>A browser of its own: it keeps cookies, sends the app's origin and does not follow redirects.</summary>
-    public HttpClient Browser(string? origin = Origin)
+    /// <param name="handleCookies">False when the test keeps the cookies itself.</param>
+    /// <param name="gateway">Another gateway made with <see cref="Create"/>.</param>
+    public HttpClient Browser(string? origin = Origin, bool handleCookies = true, WebApplicationFactory<Program>? gateway = null)
     {
         // On a real socket the factory's client would follow redirects whatever its options say.
         var client = _onSocket
-            ? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { BaseAddress = _factory.ClientOptions.BaseAddress }
-            : _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            ? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = handleCookies }) { BaseAddress = _factory.ClientOptions.BaseAddress }
+            : (gateway ?? _factory).CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = handleCookies });
         if (origin is not null)
         {
             client.DefaultRequestHeaders.Add("Origin", origin);

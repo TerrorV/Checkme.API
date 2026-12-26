@@ -190,7 +190,7 @@ public sealed class AccountsRulesTests
     [InlineData("Accounts:PublicOrigin", "https://user@app.example", "Accounts:PublicOrigin")]
     [InlineData("Accounts:PublicOrigin", "http://app.example", "must be https")]
     [InlineData("Accounts:TestSignIn", "true", "Accounts:AllowInsecureHttp=true")]
-    [InlineData("Accounts:Providers:google:ClientId", "abc", "CM-095")]
+    [InlineData("Accounts:Providers:google:ClientId", "abc", "Accounts:Providers:google:Authority")]
     [InlineData("Accounts:RateLimit:PermitLimit", "0", "Accounts:RateLimit")]
     [InlineData("Accounts:RateLimit:Window", "00:00:00", "Accounts:RateLimit")]
     [InlineData("ConnectionStrings:Accounts", null, "ConnectionStrings:Accounts")]

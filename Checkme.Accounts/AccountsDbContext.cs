@@ -9,6 +9,7 @@ public sealed class AccountRow
 {
     public Guid Id { get; set; }
 
+    /// <summary>The issuer of an OpenID Connect provider, else <c>facebook</c> or <c>test</c>.</summary>
     public string Provider { get; set; } = "";
 
     public string Subject { get; set; } = "";
