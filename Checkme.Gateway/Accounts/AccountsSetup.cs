@@ -1,0 +1,71 @@
+using System.Globalization;
+using System.Threading.RateLimiting;
+using Checkme.Accounts;
+using Yarp.ReverseProxy.Transforms;
+
+namespace Checkme.Gateway.Accounts;
+
+/// <summary>Puts accounts (docs/accounts-v1.md) into the gateway. Called only with <c>Accounts:Enabled=true</c>.</summary>
+public static partial class AccountsSetup
+{
+    /// <summary>Rate limit per address for sign-in (rule 5).</summary>
+    internal const string RateLimitPolicy = "accounts";
+
+    public static void AddAccounts(this IServiceCollection services, IReverseProxyBuilder proxy, AccountsSettings settings)
+    {
+        services.AddSingleton(settings);
+        services.AddSingleton<SessionCookie>();
+        services.AddAccountsSqlite(settings.ConnectionString);
+        services.AddRateLimiter(limiter =>
+        {
+            limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            limiter.AddPolicy(RateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = settings.RateLimitPermits,
+                    Window = settings.RateLimitWindow,
+                    QueueLimit = 0,
+                }));
+            limiter.OnRejected = async (rejected, _) =>
+            {
+                if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                {
+                    rejected.HttpContext.Response.Headers.RetryAfter =
+                        Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+                }
+
+                await AccountProblems.RateLimited().ExecuteAsync(rejected.HttpContext);
+            };
+        });
+        proxy.AddTransforms(transforms => transforms.AddRequestTransform(SessionCookie.RemoveFromForwardedCall));
+    }
+
+    /// <summary>Upgrades the accounts database and adds the middleware. Goes between routing and the endpoints.</summary>
+    public static async Task UseAccountsAsync(this WebApplication app, AccountsSettings settings)
+    {
+        await app.Services.MigrateAccountsDatabaseAsync();
+
+        var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AccountsSetup).Namespace!);
+        if (settings.AllowInsecureHttp)
+        {
+            LogInsecure(logger);
+        }
+
+        if (settings.TestSignIn)
+        {
+            LogTestSignIn(logger);
+        }
+
+        app.UseRateLimiter();
+        app.Use(app.Services.GetRequiredService<SessionCookie>().Middleware);
+    }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning,
+        Message = "Accounts:AllowInsecureHttp is on: session cookies travel unprotected. For test hosts only.")]
+    private static partial void LogInsecure(ILogger logger);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning,
+        Message = "Accounts:TestSignIn is on: anyone can sign in under any name. For test hosts only.")]
+    private static partial void LogTestSignIn(ILogger logger);
+}

@@ -1,4 +1,5 @@
 using Checkme.Gateway;
+using Checkme.Gateway.Accounts;
 
 // CM-051 (PLAN.md D9): the local stack's single origin. The built Check-me client is served from
 // Gateway:ClientRoot; the reverse proxy routes in the "ReverseProxy" section forward the APIs:
@@ -12,7 +13,15 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     ContentRootPath = AppContext.BaseDirectory,
 });
 
-builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
+var proxy = builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
+
+// CM-091 (PLAN.md D21): sign-in, households and their own database (docs/accounts-v1.md). Off by default; then
+// nothing of it is registered or mapped.
+var accounts = AccountsSettings.Read(builder.Configuration);
+if (accounts is not null)
+{
+    builder.Services.AddAccounts(proxy, accounts);
+}
 
 var app = builder.Build();
 
@@ -27,6 +36,12 @@ app.UseStaticFiles(new StaticFileOptions
     OnPrepareResponse = ClientFiles.SetCacheHeaders,
 });
 app.UseRouting();
+
+if (accounts is not null)
+{
+    await app.UseAccountsAsync(accounts);
+    app.MapAccountEndpoints(accounts);
+}
 
 app.MapGet("/gateway/health", () => Results.Text("Healthy"));
 app.MapReverseProxy();

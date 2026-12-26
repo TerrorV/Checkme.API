@@ -1,0 +1,42 @@
+using System.Text.Json.Serialization;
+
+namespace Checkme.Accounts;
+
+/// <summary>What a member may do in a party.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PartyRole>))]
+public enum PartyRole
+{
+    [JsonStringEnumMemberName("member")]
+    Member,
+
+    [JsonStringEnumMemberName("owner")]
+    Owner,
+}
+
+/// <summary>The signed-in person and the parties they belong to.</summary>
+public sealed record Me(Guid Id, string DisplayName, IReadOnlyList<MyParty> Parties);
+
+/// <summary>A party as one of its members sees it in <see cref="Me"/>.</summary>
+public sealed record MyParty(Guid Id, string Name, PartyRole Role);
+
+/// <summary>A household or a business.</summary>
+public sealed record Party(Guid Id, string Name, IReadOnlyList<Member> Members);
+
+public sealed record Member(Guid AccountId, string DisplayName, PartyRole Role);
+
+/// <summary>A valid session. Its token is known to the browser only.</summary>
+/// <param name="Renewed">The session was just extended, so the browser's cookie has to be extended too.</param>
+public sealed record Session(Guid Id, Guid AccountId, bool Renewed);
+
+/// <summary>A session just begun; <paramref name="Token"/> goes into the cookie and is not stored.</summary>
+public sealed record NewSession(Guid Id, Guid AccountId, string Token);
+
+/// <summary>The length rule for display names and party names.</summary>
+public static class AccountNames
+{
+    public const int MaxLength = 60;
+
+    /// <summary>The trimmed name, or null when it has not 1 to <see cref="MaxLength"/> characters.</summary>
+    public static string? Normalize(string? name) =>
+        name?.Trim() is { Length: >= 1 and <= MaxLength } trimmed ? trimmed : null;
+}

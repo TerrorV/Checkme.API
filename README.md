@@ -12,7 +12,8 @@ Requires the .NET 10 SDK. Persistence is a single SQLite file.
 | `Checkme.BL`, `Checkme.BL.Abstract` | Domain logic and its types (pure code, no I/O) |
 | `Checkme.DAL.Abstract` | Persistence interfaces (`IListRepository`, `IStoreRepository`) |
 | `Checkme.DAL.Sqlite` | EF Core + SQLite implementation: tables `lists`, `items`, `changes`, `applied_ops` and `stores`, `store_sections`, `store_placements`, `store_applied_ops`; migrations in `Migrations/` |
-| `Checkme.Gateway` | Local stack origin (YARP): serves the built client, forwards `/api/v2`, `/health`, `/openapi` to Checkme.API and `/inventory` to InventoryService |
+| `Checkme.Gateway` | Local stack origin (YARP): serves the built client, forwards `/api/v2`, `/health`, `/openapi` to Checkme.API and `/inventory` to InventoryService; with `Accounts:Enabled` also sign-in and households ([docs/accounts-v1.md](docs/accounts-v1.md)) |
+| `Checkme.Accounts` | Accounts, sessions and parties for the gateway: EF Core + a SQLite file of its own, tables `accounts`, `sessions`, `parties`, `members`; migrations in `Migrations/` |
 | `Checkme.BL.Tests`, `Checkme.DAL.Sqlite.Tests`, `Checkme.API.Tests`, `Checkme.Gateway.Tests` | xUnit tests (domain; repository on a temp SQLite file; in-memory API host; gateway against loopback upstreams) |
 
 ## Run
@@ -43,6 +44,20 @@ Settings come from `Checkme.API/appsettings.json`, then `appsettings.{Environmen
 
 Fixed limits (api-v2.md rule 10): request bodies over 256 KB get `413`; a list holds at most 2,000 live items (a further `add` is `rejected` with reason `list_full`); a store holds at most 100 sections and 2,000 placements (`store_full`), and its map 4 to 40 columns and rows. `GET .../changes?since=N` with `N` older than the oldest kept change gets `410`, and the client reloads the list.
 
+### Gateway: accounts
+
+Settings of `Checkme.Gateway` (its own `appsettings.json`, environment variables or arguments). Contract: [docs/accounts-v1.md](docs/accounts-v1.md). A configuration the contract forbids stops the gateway at start with a message naming the setting.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Accounts:Enabled` | `false` | Switches accounts on. While off, nothing below is read and the gateway behaves as without them. |
+| `Accounts:PublicOrigin` | none, required | The one origin the app is opened at, e.g. `https://app.example`. Changing calls from any other origin are refused. |
+| `ConnectionStrings:Accounts` | none, required | SQLite file for accounts, e.g. `Data Source=/path/accounts.db`; created and upgraded at start. Its own file, not that of Checkme.API. |
+| `Accounts:AllowInsecureHttp` | `false` | Test hosts only: permits an `http` origin; the session cookie is then without `Secure` and `__Host-`. |
+| `Accounts:TestSignIn` | `false` | Test hosts only, needs `AllowInsecureHttp`: anyone signs in under any name. Refused together with a real provider. |
+| `Accounts:Providers:<name>:*` | none | Reserved for real sign-in providers (CM-095); refused until then. |
+| `Accounts:RateLimit:PermitLimit`, `Accounts:RateLimit:Window` | `30`, `00:01:00` | Sign-in calls per client address, as the gateway sees it, per window; then `429` with `Retry-After`. |
+
 ## Operations
 
 - **Request log**: one entry per request when it completes (an event stream logs when it closes), category `Checkme.API.Requests`, with the fields `Method`, `Route` (the route template such as `/api/v2/lists/{listId:guid}/ops`, or `-` when nothing matched), `StatusCode`, `ElapsedMs` and `TraceId`. It never holds the raw path or query (list and store IDs grant access), headers, bodies or item names. Raise `Logging:LogLevel:Checkme.API.Requests` to `Warning` to silence it.
@@ -72,6 +87,8 @@ Change the model in `Checkme.DAL.Sqlite/CheckmeDbContext.cs`, then add a migrati
 dotnet tool restore
 dotnet dotnet-ef migrations add <Name> --project Checkme.DAL.Sqlite --output-dir Migrations
 ```
+
+The accounts database works the same way: `Checkme.Accounts/AccountsDbContext.cs` and `--project Checkme.Accounts`.
 
 ## Test
 

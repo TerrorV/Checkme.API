@@ -23,6 +23,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Checkme.Gateway", "Checkme.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Checkme.Gateway.Tests", "Checkme.Gateway.Tests\Checkme.Gateway.Tests.csproj", "{612AC9A2-B5C5-42AB-BFF3-95A0E0FD0E2F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Checkme.Accounts", "Checkme.Accounts\Checkme.Accounts.csproj", "{D50E5181-DFF4-423B-802E-0572D7793162}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -153,6 +155,18 @@ Global
 		{612AC9A2-B5C5-42AB-BFF3-95A0E0FD0E2F}.Release|x64.Build.0 = Release|Any CPU
 		{612AC9A2-B5C5-42AB-BFF3-95A0E0FD0E2F}.Release|x86.ActiveCfg = Release|Any CPU
 		{612AC9A2-B5C5-42AB-BFF3-95A0E0FD0E2F}.Release|x86.Build.0 = Release|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Debug|x64.Build.0 = Debug|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Debug|x86.Build.0 = Debug|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Release|x64.ActiveCfg = Release|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Release|x64.Build.0 = Release|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Release|x86.ActiveCfg = Release|Any CPU
+		{D50E5181-DFF4-423B-802E-0572D7793162}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

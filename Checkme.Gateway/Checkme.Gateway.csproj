@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!-- CM-051: one origin for the local stack. Serves the built Check-me client and forwards
-       /api/v2, /health and /openapi to Checkme.API and /inventory to InventoryService. -->
+       /api/v2, /health and /openapi to Checkme.API and /inventory to InventoryService. With Accounts:Enabled
+       it also signs people in and keeps their households (CM-091). -->
 
   <PropertyGroup>
     <InvariantGlobalization>true</InvariantGlobalization>
@@ -9,6 +10,10 @@
 
   <ItemGroup>
     <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Checkme.Accounts\Checkme.Accounts.csproj" />
   </ItemGroup>
 
 </Project>

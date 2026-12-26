@@ -1,0 +1,29 @@
+namespace Checkme.Gateway.Accounts;
+
+/// <summary>The problem documents of accounts-v1.md, each with its stable <c>code</c>.</summary>
+internal static class AccountProblems
+{
+    public static IResult Invalid(string field, string error) => Results.ValidationProblem(
+        new Dictionary<string, string[]> { [field] = [error] },
+        title: "The request is malformed.",
+        extensions: Code("invalid"));
+
+    public static IResult SignedOut() => Problem(StatusCodes.Status401Unauthorized, "signed_out", "Sign in first.");
+
+    public static IResult BadOrigin() => Problem(StatusCodes.Status403Forbidden, "bad_origin", "The call does not come from this app.");
+
+    public static IResult OwnerOnly() => Problem(StatusCodes.Status403Forbidden, "owner_only", "Only an owner can do this.");
+
+    public static IResult NotFound() => Problem(StatusCodes.Status404NotFound, "not_found", "Not found.");
+
+    public static IResult PartyExists() => Problem(StatusCodes.Status409Conflict, "party_exists", "The id is already in use.");
+
+    public static IResult TooLarge() => Problem(StatusCodes.Status413PayloadTooLarge, "too_large", "Request body too large.");
+
+    public static IResult RateLimited() => Problem(StatusCodes.Status429TooManyRequests, "rate_limited", "Too many requests. Retry later.");
+
+    private static IResult Problem(int status, string code, string title) =>
+        Results.Problem(statusCode: status, title: title, extensions: Code(code));
+
+    private static Dictionary<string, object?> Code(string code) => new() { ["code"] = code };
+}

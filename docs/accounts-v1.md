@@ -1,6 +1,6 @@
 # Accounts, households and shared documents - contract
 
-Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); not built yet (CM-091..096, INV-093..095). Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`.
+Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6. Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
 
 Accounts live in the gateway: it signs people in, keeps the session, knows who belongs where, and forwards calls to the services behind it. The services never see a session and the browser never sees a service key.
 
@@ -24,16 +24,17 @@ Document   { id: guid, kind: "list" | "store", name: string(1..100), access: "me
 
 ## Endpoints
 
-Base path `/accounts/v1`. All but the first three need a session: `401` (`signed_out`). A party the caller does not belong to is a `404`, never a `403`. A member doing an owner's work: `403` (`owner_only`).
+Base path `/accounts/v1`. All but the first four need a session: `401` (`signed_out`). A party the caller does not belong to is a `404`, never a `403`. A member doing an owner's work: `403` (`owner_only`).
 
 | Call | Who | Result |
 | --- | --- | --- |
 | `GET /providers` | anyone | `200 [{ name, displayName }]`, those that are configured |
-| `GET /signin/{provider}?returnUrl=` | anyone | Redirect to the provider and back. `returnUrl` is a path on this origin, anything else is replaced by `/`. |
+| `GET /signin/{provider}?returnUrl=` | anyone | Redirect to the provider and back. `returnUrl` is a path on this origin, anything else (also with a backslash or a control character) is replaced by `/`. It is part of an address and so ends up in logs: never put an invitation token in it. An unknown provider: `404`. |
+| `POST /signin/test` form `name`, `returnUrl` | anyone | Only with test sign-in: `GET /signin/test` is a page with this form, because a name in an address would end up in logs. `303` to `returnUrl`; the same name is the same account. |
 | `POST /signout` body `{ everywhere?: bool }` | anyone | `204`; `everywhere` ends every session of the account |
 | `GET /me`, `PATCH /me { displayName }` | account | `200 Me` |
 | `DELETE /me` | account | `204`. Deletes the account and its memberships. `409` (`last_owner`) while it is the only owner of a party with other members; parties of which it is the only member are deleted with it. |
-| `POST /parties { id?, name }` | account | `201 Party`, caller is owner. The same `id` again by the same owner: `200`. |
+| `POST /parties { id?, name }` | account | `201 Party`, caller is owner. The same `id` again by an owner of that party: `200` with the party as it is now, its name unchanged. An `id` in use by a party the caller does not own: `409` (`party_exists`). |
 | `GET /parties/{p}` | member | `200 Party` |
 | `PATCH /parties/{p} { name }` | owner | `200 Party` |
 | `DELETE /parties/{p}` | owner | `204`. Ends every document and deletes the party's inventory. |
@@ -64,12 +65,12 @@ Tokens travel in a body, never in a path or a query, so they are in no log. The 
 
 ## Rules
 
-1. Session: a cookie, `HttpOnly`, `SameSite=Lax`, `Secure`, `__Host-` prefix, 30 days sliding, checked against the database on every request, so removing a member or `everywhere` works at once.
-2. Every changing call to this origin that uses the session needs an `Origin` header equal to the configured `Accounts:PublicOrigin`; else `403` (`bad_origin`).
+1. Session: a cookie, `HttpOnly`, `SameSite=Lax`, `Secure`, `__Host-` prefix, 30 days sliding, checked against the database on every request, so removing a member or `everywhere` works at once. A session in use is extended at most once an hour. Signing in again ends the session this browser had.
+2. Every changing call to this origin that uses the session needs an `Origin` header equal to the configured `Accounts:PublicOrigin`; else `403` (`bad_origin`). Under `/accounts/v1` this holds for every changing call, with or without a session, so that no other site can sign a visitor in as someone else.
 3. `Accounts:PublicOrigin` must be `https`, except with `Accounts:AllowInsecureHttp=true` (test hosts; the cookie is then without `Secure` and prefix, and a warning is logged at each start).
 4. Test sign-in (`Accounts:TestSignIn=true`) offers a provider `test` that takes any name. The gateway refuses to start when it is on together with a real provider or without `AllowInsecureHttp`.
 5. Rate limits per address on sign-in and invitation calls (`429`).
-6. Accounts, sessions, parties and documents are in a SQLite file of their own. Invitation tokens are stored as hashes. Logs hold IDs, never names, tokens or cookies.
+6. Accounts, sessions, parties and documents are in a SQLite file of their own. Session and invitation tokens are stored as hashes. Logs hold IDs, never names, tokens or cookies.
 
 ## What InventoryService gets
 
