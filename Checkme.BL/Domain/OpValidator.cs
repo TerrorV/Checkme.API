@@ -3,7 +3,7 @@ namespace Checkme.BL.Domain;
 /// <summary>
 /// Shape checks from api-v2.md that make a batch malformed (HTTP 400): batch size, required
 /// fields per op type, name length, quantity range and precision, unit requires quantity,
-/// barcode format.
+/// barcode format, picture id.
 /// </summary>
 public static class OpValidator
 {
@@ -103,6 +103,11 @@ public static class OpValidator
         if (op.Type is OpType.Add or OpType.SetBarcode && op.Barcode is { } barcode && CheckBarcode(barcode) is { } barcodeError)
         {
             yield return barcodeError;
+        }
+
+        if (op.Type == OpType.SetPicture && op.Picture == Guid.Empty)
+        {
+            yield return "picture must not be the empty GUID.";
         }
     }
 

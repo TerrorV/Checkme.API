@@ -107,6 +107,9 @@ public sealed class OperabilityTests
         Assert.Equal(HttpStatusCode.OK, ops.StatusCode);
         using var read = await client.GetAsync($"/api/v2/lists/{listId}");
         using var changes = await client.GetAsync($"/api/v2/lists/{listId}/changes?since=0");
+        var pictureUrl = $"/api/v2/lists/{listId}/pictures/{Guid.NewGuid()}";
+        using var upload = await client.PutAsync(pictureUrl, new ByteArrayContent(Checkme.Tests.SamplePictures.Jpeg));
+        using var picture = await client.GetAsync(pictureUrl);
         using var missing = await client.GetAsync($"/api/v2/lists/{Guid.NewGuid()}");
         using var unmatched = await client.GetAsync($"/no-such-route/{listId}");
 
@@ -117,6 +120,8 @@ public sealed class OperabilityTests
                 ("POST", "/api/v2/lists/{listId:guid}/ops", 200),
                 ("GET", "/api/v2/lists/{listId:guid}", 200),
                 ("GET", "/api/v2/lists/{listId:guid}/changes", 200),
+                ("PUT", "/api/v2/lists/{listId:guid}/pictures/{pictureId:guid}", 201),
+                ("GET", "/api/v2/lists/{listId:guid}/pictures/{pictureId:guid}", 200),
                 ("GET", "/api/v2/lists/{listId:guid}", 404),
                 ("GET", "-", 404),
             ],

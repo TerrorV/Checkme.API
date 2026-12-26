@@ -28,6 +28,8 @@ builder.Services.AddCheckmeSqlite(sp =>
     ?? throw new InvalidOperationException("Connection string 'Checkme' is not configured."));
 // api-v2.md rule 9: the change log keeps the last ChangeLog:MaxChangesPerList changes per list (default 1,000).
 builder.Services.Configure<ChangeLogOptions>(builder.Configuration.GetSection(ChangeLogOptions.Section));
+// api-v2.md rule 13: what the pictures of one list may take together (default 50 MB). They are files beside the database.
+builder.Services.Configure<PictureOptions>(builder.Configuration.GetSection(PictureOptions.Section));
 builder.Services.AddSingleton<ListEventNotifier>();
 builder.Services.Configure<EventStreamOptions>(builder.Configuration.GetSection(EventStreamOptions.Section));
 builder.Services.AddCheckmeProtection(builder.Configuration);
@@ -37,6 +39,8 @@ var app = builder.Build();
 
 // D5: the schema is created or upgraded before the first request.
 await app.Services.MigrateCheckmeDatabaseAsync();
+// api-v2.md rule 12, for lists nobody writes to any more.
+await app.Services.DeleteExpiredPicturesAsync();
 
 // Behind the local stack's gateway (CM-051): the client IP from X-Forwarded-For, trusted from loopback only.
 app.UseCheckmeForwardedHeaders(app.Configuration);
@@ -54,6 +58,7 @@ app.UseCheckmeProtection();
 app.MapOpenApi(); // /openapi/v2.json
 app.MapHealthChecks("/health", Branding.HealthOutput());
 app.MapListEndpoints();
+app.MapPictureEndpoints();
 app.MapStoreEndpoints();
 
 app.LogCheckmeBanner();

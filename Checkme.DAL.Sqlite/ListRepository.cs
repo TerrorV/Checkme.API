@@ -13,10 +13,12 @@ namespace Checkme.DAL.Sqlite;
 /// <c>BEGIN IMMEDIATE</c> transaction (writers in other processes wait for SQLite's write lock).
 /// The list version is a concurrency token, so a write based on a stale read fails rather than
 /// overwriting. A write that adds changes also deletes the list's changes older than the last
-/// <see cref="ChangeLogOptions.MaxChangesPerList"/> in the same transaction (api-v2.md rule 9).
+/// <see cref="ChangeLogOptions.MaxChangesPerList"/> in the same transaction (api-v2.md rule 9). The files of pictures
+/// that no item uses any more are deleted right after it.
 /// </summary>
 public sealed class ListRepository(
     CheckmeDbContext db,
+    PictureRepository pictures,
     ListWriteLocks locks,
     TimeProvider clock,
     IOptions<ChangeLogOptions> changeLog) : IListRepository
@@ -77,7 +79,9 @@ public sealed class ListRepository(
             .Where(a => a.ListId == listId && opIds.Contains(a.OpId))
             .ToListAsync(cancellationToken);
 
-        var list = new List(listId, listRow.Version, itemRows.Select(ToItem), appliedRows.Select(ToOpResult));
+        var pictureRows = await db.Pictures.Where(p => p.ListId == listId).ToListAsync(cancellationToken);
+        var list = new List(
+            listId, listRow.Version, itemRows.Select(ToItem), appliedRows.Select(ToOpResult), pictureRows.Select(p => p.Id));
         var at = clock.GetUtcNow();
 
         // Throws ArgumentException for a malformed batch; the transaction is rolled back on dispose.
@@ -86,6 +90,7 @@ public sealed class ListRepository(
         if (result.Changes.Count > 0)
         {
             SaveItems(listId, list, itemRows);
+            PictureRepository.MarkUsed(pictureRows, list, result.Changes, at);
             db.Changes.AddRange(result.Changes.Select(c => ToChangeRow(listId, c)));
             listRow.Version = result.Version;
         }
@@ -108,6 +113,12 @@ public sealed class ListRepository(
 
         await transaction.CommitAsync(cancellationToken);
         db.ChangeTracker.Clear();
+        if (pictureRows.Count > 0)
+        {
+            // The batch is stored, so the caller going away must not stop this.
+            await pictures.DeleteExpiredAsync(listId, CancellationToken.None);
+        }
+
         return result;
     }
 
@@ -172,12 +183,13 @@ public sealed class ListRepository(
             row.Quantity = item.Quantity;
             row.Unit = item.Unit;
             row.Barcode = item.Barcode;
+            row.Picture = item.Picture;
             row.UpdatedAt = item.UpdatedAt;
             row.Removed = item.Removed;
         }
     }
 
-    private static Item ToItem(ItemRow r) => new(r.Id, r.Name, r.State, r.Quantity, r.Unit, r.UpdatedAt, r.Removed, r.Barcode);
+    private static Item ToItem(ItemRow r) => new(r.Id, r.Name, r.State, r.Quantity, r.Unit, r.UpdatedAt, r.Removed, r.Barcode, r.Picture);
 
     private static OpResult ToOpResult(AppliedOpRow r) => new(r.OpId, r.Status, r.ItemId, r.Reason);
 
@@ -193,6 +205,7 @@ public sealed class ListRepository(
         ItemQuantity = c.Item.Quantity,
         ItemUnit = c.Item.Unit,
         ItemBarcode = c.Item.Barcode,
+        ItemPicture = c.Item.Picture,
         ItemUpdatedAt = c.Item.UpdatedAt,
         ItemRemoved = c.Item.Removed,
     };
@@ -201,6 +214,6 @@ public sealed class ListRepository(
         Change.IdFor(listId, r.Version),
         r.Version,
         r.Kind,
-        new Item(r.ItemId, r.ItemName, r.ItemState, r.ItemQuantity, r.ItemUnit, r.ItemUpdatedAt, r.ItemRemoved, r.ItemBarcode),
+        new Item(r.ItemId, r.ItemName, r.ItemState, r.ItemQuantity, r.ItemUnit, r.ItemUpdatedAt, r.ItemRemoved, r.ItemBarcode, r.ItemPicture),
         r.At);
 }

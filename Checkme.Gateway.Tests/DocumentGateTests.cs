@@ -65,6 +65,11 @@ public sealed class ForwardingFixture : IAsyncLifetime
     {
         var id = Guid.NewGuid();
         await (await Api.PostAsJsonAsync($"/api/v2/{collection}", new { id, name = "Shop" })).Json(HttpStatusCode.Created);
+        if (collection == "lists")
+        {
+            Assert.Equal(HttpStatusCode.Created, (await Api.PutAsync($"/api/v2/lists/{id}/pictures/{Picture}", PictureBody())).StatusCode);
+        }
+
         Assert.Equal(1, (await (await Api.PostAsync($"/api/v2/{collection}/{id}/ops", Ops(collection))).Json(HttpStatusCode.OK)).GetProperty("version").GetInt32());
         if (access != "unregistered")
         {
@@ -84,6 +89,12 @@ public sealed class ForwardingFixture : IAsyncLifetime
         var document = new { kind = collection.TrimEnd('s'), name = "Ours", access, feedsInventory = false };
         Assert.True((await Put(Callers["owner"], Party, id, document)).IsSuccessStatusCode);
     }
+
+    /// <summary>Every list has this one.</summary>
+    public static readonly Guid Picture = Guid.NewGuid();
+
+    public static HttpContent PictureBody() =>
+        new ByteArrayContent(Convert.FromBase64String("UklGRh4AAABXRUJQVlA4TBEAAAAvA4AAAAdQjyIXpf+BiOh/AAA="));
 
     /// <summary>A batch of one op that adds something, new each time.</summary>
     public static HttpContent Ops(string collection) => JsonContent.Create(new
@@ -118,6 +129,8 @@ public sealed class DocumentGateTests(ForwardingFixture fixture) : IClassFixture
         "POST /api/v2/lists/{id}/ops",
         "GET /api/v2/lists/{id}/changes",
         "GET /api/v2/lists/{id}/events",
+        "PUT /api/v2/lists/{id}/pictures/{pictureId}",
+        "GET /api/v2/lists/{id}/pictures/{pictureId}",
         "GET /api/v2/stores/{id}",
         "POST /api/v2/stores/{id}/ops",
     ];
@@ -155,10 +168,15 @@ public sealed class DocumentGateTests(ForwardingFixture fixture) : IClassFixture
         var collection = path.Split('/')[3];
         var id = fixture.Documents[$"{collection} {access}"];
         var before = await fixture.Version(collection, id);
-        using var request = new HttpRequestMessage(new HttpMethod(method), path.Replace("{id}", id.ToString()) + (path.EndsWith("changes") ? "?since=0" : ""));
+        var pictureId = method == "PUT" ? Guid.NewGuid() : ForwardingFixture.Picture;
+        using var request = new HttpRequestMessage(new HttpMethod(method), path.Replace("{id}", id.ToString()).Replace("{pictureId}", pictureId.ToString()) + (path.EndsWith("changes") ? "?since=0" : ""));
         if (method == "POST")
         {
             request.Content = ForwardingFixture.Ops(collection);
+        }
+        else if (method == "PUT")
+        {
+            request.Content = ForwardingFixture.PictureBody();
         }
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -176,6 +194,15 @@ public sealed class DocumentGateTests(ForwardingFixture fixture) : IClassFixture
             Assert.Equal("event: version", await reader.ReadLineAsync(timeout.Token));
             Assert.Equal($"data: {{\"version\":{before}}}", await reader.ReadLineAsync(timeout.Token));
         }
+        else if (path.Contains("/pictures/"))
+        {
+            Assert.Equal(method == "PUT" ? HttpStatusCode.Created : HttpStatusCode.OK, response.StatusCode);
+            if (method == "GET")
+            {
+                Assert.Equal("image/webp", response.Content.Headers.ContentType?.ToString());
+                Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+            }
+        }
         else
         {
             var version = (await response.Json(expected)).GetProperty("version").GetInt32();
@@ -183,6 +210,11 @@ public sealed class DocumentGateTests(ForwardingFixture fixture) : IClassFixture
         }
 
         Assert.Equal(method == "POST" && expected == HttpStatusCode.OK ? before + 1 : before, await fixture.Version(collection, id));
+        if (method == "PUT")
+        {
+            using var stored = await fixture.Api.GetAsync($"/api/v2/lists/{id}/pictures/{pictureId}");
+            Assert.Equal(expected == HttpStatusCode.OK ? HttpStatusCode.OK : HttpStatusCode.NotFound, stored.StatusCode);
+        }
     }
 
     [Fact]

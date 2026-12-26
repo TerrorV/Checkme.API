@@ -14,6 +14,9 @@ public sealed class SqliteDatabase(Action<IServiceCollection>? configure = null)
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"checkme-dal-test-{Guid.NewGuid():N}.db");
     private ServiceProvider? _services;
 
+    /// <summary>Where the pictures are; made with the first one.</summary>
+    public string PictureFolder => Path.ChangeExtension(_path, null) + "-pictures";
+
     public IServiceProvider Services => _services ?? throw new InvalidOperationException("Not initialised.");
 
     public async Task InitializeAsync()
@@ -28,10 +31,14 @@ public sealed class SqliteDatabase(Action<IServiceCollection>? configure = null)
     public AsyncServiceScope CreateScope() => Services.CreateAsyncScope();
 
     /// <summary>Runs <paramref name="action"/> with a repository of its own scope.</summary>
-    public async Task<T> WithRepository<T>(Func<IListRepository, Task<T>> action)
+    public Task<T> WithRepository<T>(Func<IListRepository, Task<T>> action) => With(action);
+
+    /// <summary>Runs <paramref name="action"/> with a service of its own scope.</summary>
+    public async Task<T> With<TService, T>(Func<TService, Task<T>> action)
+        where TService : notnull
     {
         await using var scope = CreateScope();
-        return await action(scope.ServiceProvider.GetRequiredService<IListRepository>());
+        return await action(scope.ServiceProvider.GetRequiredService<TService>());
     }
 
     public async Task DisposeAsync()
@@ -48,6 +55,11 @@ public sealed class SqliteDatabase(Action<IServiceCollection>? configure = null)
             {
                 File.Delete(file);
             }
+        }
+
+        if (Directory.Exists(PictureFolder))
+        {
+            Directory.Delete(PictureFolder, recursive: true);
         }
     }
 }

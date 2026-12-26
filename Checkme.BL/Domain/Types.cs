@@ -26,6 +26,7 @@ public enum OpType
     SetQuantity,
     Remove,
     SetBarcode,
+    SetPicture,
 }
 
 /// <summary>Outcome of one operation (api-v2.md OpResult.status).</summary>
@@ -46,8 +47,8 @@ public enum ChangeKind
     StateChanged,
 
     /// <summary>
-    /// The quantity, unit or barcode changed. A barcode has no kind of its own: consumers of the v2 feed reject
-    /// kinds they do not know, and the item snapshot tells what changed.
+    /// The quantity, unit, barcode or picture changed. A barcode or picture has no kind of its own: consumers of the
+    /// v2 feed reject kinds they do not know, and the item snapshot tells what changed.
     /// </summary>
     QuantityChanged,
     Removed,
@@ -64,6 +65,9 @@ public static class OpReasons
 
     /// <summary>Rule 10: the list already holds <see cref="ListOps.MaxLiveItems"/> live items.</summary>
     public const string ListFull = "list_full";
+
+    /// <summary>Rule 11: the list has no picture with this id.</summary>
+    public const string PictureNotFound = "picture_not_found";
 }
 
 /// <summary>
@@ -78,13 +82,15 @@ public sealed record Item(
     Unit? Unit,
     DateTimeOffset UpdatedAt,
     bool Removed = false,
-    string? Barcode = null);
+    string? Barcode = null,
+    Guid? Picture = null);
 
 /// <summary>
 /// One operation of a batch. A flat shape mirroring the JSON union in api-v2.md; which fields
 /// matter depends on <see cref="Type"/>, and <see cref="OpValidator"/> checks them.
 /// For <see cref="OpType.SetQuantity"/>, both <see cref="Quantity"/> and <see cref="Unit"/> absent clears the amount;
-/// for <see cref="OpType.SetBarcode"/>, an absent <see cref="Barcode"/> clears the barcode.
+/// for <see cref="OpType.SetBarcode"/>, an absent <see cref="Barcode"/> clears the barcode, and
+/// for <see cref="OpType.SetPicture"/> an absent <see cref="Picture"/> the picture.
 /// </summary>
 public sealed record Op(
     Guid OpId,
@@ -94,7 +100,8 @@ public sealed record Op(
     ItemState? State = null,
     decimal? Quantity = null,
     Unit? Unit = null,
-    string? Barcode = null)
+    string? Barcode = null,
+    Guid? Picture = null)
 {
     public static Op Add(Guid opId, Guid itemId, string name, decimal? quantity = null, Unit? unit = null, string? barcode = null) =>
         new(opId, OpType.Add, itemId, Name: name, Quantity: quantity, Unit: unit, Barcode: barcode);
@@ -110,6 +117,9 @@ public sealed record Op(
 
     public static Op SetBarcode(Guid opId, Guid itemId, string? barcode = null) =>
         new(opId, OpType.SetBarcode, itemId, Barcode: barcode);
+
+    public static Op SetPicture(Guid opId, Guid itemId, Guid? picture = null) =>
+        new(opId, OpType.SetPicture, itemId, Picture: picture);
 
     public static Op Remove(Guid opId, Guid itemId) =>
         new(opId, OpType.Remove, itemId);

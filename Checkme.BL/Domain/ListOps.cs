@@ -1,7 +1,7 @@
 namespace Checkme.BL.Domain;
 
 /// <summary>
-/// Applies a batch of ops to a list following api-v2.md rules 1-8 and the item limit of rule 10. Pure code: no I/O, the clock
+/// Applies a batch of ops to a list following api-v2.md rules 1-8, 11 and 12 and the item limit of rule 10. Pure code: no I/O, the clock
 /// comes in as a parameter. The caller stores the result in one transaction and serialises writers
 /// per list (rule 8: arrival order at the server decides, the later op wins per field).
 /// </summary>
@@ -66,6 +66,7 @@ public static class ListOps
             OpType.SetState => SetState(list, op, at),
             OpType.SetQuantity => SetQuantity(list, op, at),
             OpType.SetBarcode => SetBarcode(list, op, at),
+            OpType.SetPicture => SetPicture(list, op, at),
             OpType.Remove => Remove(list, op, at),
             _ => throw new ArgumentOutOfRangeException(nameof(op), op.Type, "Unknown op type."),
         };
@@ -183,6 +184,25 @@ public static class ListOps
             : Applied(list, op, item with { Barcode = op.Barcode, UpdatedAt = at }, ChangeKind.QuantityChanged);
     }
 
+    private static (OpResult, PendingChange?) SetPicture(List list, Op op, DateTimeOffset at)
+    {
+        if (FindLive(list, op) is not { } item)
+        {
+            return (NotFound(op), null);
+        }
+
+        // Absent clears the picture.
+        if (item.Picture == op.Picture)
+        {
+            return Noop(op);
+        }
+
+        // Rule 11: the bytes come first.
+        return op.Picture is { } picture && !list.Pictures.Contains(picture)
+            ? (new OpResult(op.OpId, OpStatus.Rejected, item.Id, OpReasons.PictureNotFound), null)
+            : Applied(list, op, item with { Picture = op.Picture, UpdatedAt = at }, ChangeKind.QuantityChanged);
+    }
+
     private static (OpResult, PendingChange?) Remove(List list, Op op, DateTimeOffset at)
     {
         if (FindLive(list, op) is not { } item)
@@ -190,7 +210,8 @@ public static class ListOps
             return (NotFound(op), null);
         }
 
-        return Applied(list, op, item with { Removed = true, UpdatedAt = at }, ChangeKind.Removed);
+        // Rule 12: its picture goes with it.
+        return Applied(list, op, item with { Removed = true, Picture = null, UpdatedAt = at }, ChangeKind.Removed);
     }
 
     /// <summary>Rule 6: unknown and removed items are both "not found".</summary>

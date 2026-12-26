@@ -180,13 +180,14 @@ public static class ListEndpoints
                 dto.State,
                 dto.Quantity,
                 dto.Unit,
-                dto.Barcode));
+                dto.Barcode,
+                dto.Picture));
         }
 
         return (ops, errors);
     }
 
-    private static ProblemHttpResult ListNotFound(Guid listId) =>
+    internal static ProblemHttpResult ListNotFound(Guid listId) =>
         TypedResults.Problem(
             statusCode: StatusCodes.Status404NotFound,
             title: "List not found.",

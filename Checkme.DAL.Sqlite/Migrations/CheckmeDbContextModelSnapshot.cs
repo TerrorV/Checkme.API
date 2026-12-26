@@ -80,6 +80,10 @@ namespace Checkme.DAL.Sqlite.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("item_name");
 
+                    b.Property<Guid?>("ItemPicture")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("item_picture");
+
                     b.Property<decimal?>("ItemQuantity")
                         .HasColumnType("TEXT")
                         .HasColumnName("item_quantity");
@@ -135,6 +139,10 @@ namespace Checkme.DAL.Sqlite.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("name");
 
+                    b.Property<Guid?>("Picture")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("picture");
+
                     b.Property<int>("Position")
                         .HasColumnType("INTEGER")
                         .HasColumnName("position");
@@ -189,6 +197,39 @@ namespace Checkme.DAL.Sqlite.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("lists", (string)null);
+                });
+
+            modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.PictureRow", b =>
+                {
+                    b.Property<Guid>("ListId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("list_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("DeleteAfter")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("delete_after");
+
+                    b.Property<Guid>("File")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("file");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("size");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("type");
+
+                    b.HasKey("ListId", "Id");
+
+                    b.ToTable("pictures", (string)null);
                 });
 
             modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.PlacementRow", b =>
@@ -355,6 +396,15 @@ namespace Checkme.DAL.Sqlite.Migrations
                 });
 
             modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.ItemRow", b =>
+                {
+                    b.HasOne("Checkme.DAL.Sqlite.Rows.ListRow", null)
+                        .WithMany()
+                        .HasForeignKey("ListId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Checkme.DAL.Sqlite.Rows.PictureRow", b =>
                 {
                     b.HasOne("Checkme.DAL.Sqlite.Rows.ListRow", null)
                         .WithMany()

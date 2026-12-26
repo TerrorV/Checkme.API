@@ -43,7 +43,7 @@ All from the Checkme.API checkout; nothing needs root or system packages (.NET S
 | `scripts/stack.sh stop` | Stops gateway, InventoryService, RecognitionService, Checkme.API (TERM, KILL after 15 s). A clean stop checkpoints the SQLite `-wal` files. |
 | `scripts/stack.sh restart` / `up` | Stop + start / build + stop + start. |
 | `scripts/stack.sh status` | Processes, health, whether photo recognition is ready (`no_key`: no API key entered yet), build info. Exit 3 when a process is down. |
-| `scripts/stack.sh backup` | Online copy of the three databases into `backups/<UTC time>/`, and of the key ring into `backups-keyring/<UTC time>.tar` (see Backup). |
+| `scripts/stack.sh backup` | Online copy of the three databases and of the pictures into `backups/<UTC time>/`, and of the key ring into `backups-keyring/<UTC time>.tar` (see Backup). |
 | `scripts/stack.sh restore DIR` | Restore from a backup folder (see Restore). |
 | `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network; then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses the second. The tests come from the Check-me checkout's working tree. The lists they make stay in the database. Needs `npm ci` done in the Check-me checkout. |
 
@@ -64,9 +64,11 @@ again.
 | `app/BUILD_INFO` | Build time, the commit of each repo, the brand (`brand`) and its product name (`product_name`). |
 | `app.next/`, `app.prev/` | Build waiting for the next start; the build before the current one. |
 | `data/checkme.db`, `data/inventory.db` (+ `-wal`, `-shm`) | The databases (WAL mode). Folder mode 700. |
+| `data/checkme-pictures/` | The pictures of list items, one file each, made with the first one. The file names say nothing; `checkme.db` knows which is which. |
 | `data/recognition/recognition.db` | RecognitionService's settings and usage, and the engine keys, encrypted. Folder mode 700. |
 | `data/recognition-keys/` | The key ring that decrypts them. Folder mode 700. Beside the database's folder, because the service refuses a key ring in or below it. |
 | `backups/<yyyymmddThhmmssZ>/{checkme,inventory,recognition}.db` | Backups, newest `BACKUP_KEEP` (14) kept. |
+| `backups/<yyyymmddThhmmssZ>/checkme-pictures/` | The pictures `checkme.db` beside it knows of. |
 | `backups-keyring/<yyyymmddThhmmssZ>.tar` | The key ring that belongs to the backup of the same name; deleted with it. |
 | `logs/<service>.log` | stdout/stderr of each process (JSON lines for Checkme.API), truncated at each start. |
 | `run/<service>.pid` | PIDs of the running processes. |
@@ -195,6 +197,10 @@ Schedule it with cron, for example daily at 03:15:
 15 3 * * * /home/openclaw/workspaces/Checkme.API/scripts/stack.sh backup >>/home/openclaw/checkme-stack/logs/backup.log 2>&1
 ```
 
+The pictures of list items are copied right after the databases, exactly those the copy of `checkme.db` knows of. One that was deleted in
+the seconds between is reported as missing and shows as "no picture" after a restore. Every backup has its own copy of
+all pictures; mind the space (up to `CHECKME_MAX_PICTURE_BYTES`, 50 MB, per list and backup).
+
 Backups stay on the same disk as the data: copy `backups/` elsewhere if the node's disk itself must be survivable.
 
 The key ring of photo recognition is not in `backups/<time>/` but in `backups-keyring/<time>.tar`, taken right after
@@ -211,15 +217,17 @@ the engine keys. Without the key ring only those keys are lost; enter them again
 2. `scripts/stack.sh stop` (if running).
 3. Move the current `data/checkme.db`, `data/inventory.db`, `data/recognition/recognition.db` **and their
    `-wal`/`-shm` files** to `data/pre-restore-<time>/`. A stale `-wal` next to a restored file would be replayed into
-   it. Move `data/recognition-keys/` there too.
+   it. Move `data/checkme-pictures/` and `data/recognition-keys/` there too.
 4. Copy the backup files to their places (via a temporary name, then rename), mode 600, and unpack the key ring:
-   `tar -C ~/checkme-stack/data -xf <key ring file>`.
+   `tar -C ~/checkme-stack/data -xf <key ring file>`. Copy the pictures with
+   `python3 scripts/sqlite-backup.py pictures <backup>/checkme.db <backup>/checkme-pictures ~/checkme-stack/data/checkme-pictures`.
 5. `scripts/stack.sh start` (it was running before) and check `scripts/stack.sh status`.
 
 The script finds the key ring by the name of the backup folder. For a backup brought back from elsewhere, put the key
 ring in `backups-keyring/<name of the folder>.tar` first. Without that file the present key ring stays; if photo
 recognition then says `no_key`, enter the engine keys again. A backup from before CM-086 has no `recognition.db`: the
-settings, usage and keys of photo recognition then stay as they are.
+settings, usage and keys of photo recognition then stay as they are. From a backup without `checkme-pictures/` the
+restored list database gets those of its pictures that are still in `data/checkme-pictures/`.
 
 Delete `data/pre-restore-*` once the restored state is confirmed; it holds a database with its key ring. To restore
 only one database by hand, do steps 2-5 for that file only (`recognition.db` always with its key ring).
@@ -265,3 +273,15 @@ keys were made up and no provider was called.
 5. Result: engine key `AAAA` with its old date, no monthly limit, `capabilities.recognition` `true`, `Pantry` only.
 6. Restored again without the key ring file (the present ring stayed, the key still worked) and from a folder without
    `recognition.db` (photo recognition unchanged). A backup with `BACKUP_KEEP=1` deleted the old backup and its key ring.
+
+## Restore drill with pictures (2026-12-26, on the node)
+
+In a stack of its own as above, built from the working tree of CM-103.
+
+1. Seeded through the gateway: an item with a picture. An HTML file sent as `image/jpeg` was refused (`415`).
+2. `scripts/stack.sh backup` with the stack running: `pictures=1 missing=0`, the file in `checkme-pictures/` of the
+   backup.
+3. After the backup the item got another picture: the first answered `404` and its file was gone.
+4. `scripts/stack.sh restore`: the item has its first picture again, byte for byte; the second is a `404`, its file is in
+   `data/pre-restore-<time>/checkme-pictures/`.
+5. Restored again with `checkme-pictures/` taken out of the backup: the picture came from `data/checkme-pictures/`.

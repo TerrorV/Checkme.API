@@ -252,3 +252,6 @@ Checkme.API/bin/
 *.db
 *.db-shm
 *.db-wal
+
+# Pictures beside a database (CM-103)
+*-pictures/

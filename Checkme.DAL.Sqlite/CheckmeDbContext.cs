@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Checkme.DAL.Sqlite;
 
 /// <summary>
-/// EF Core context for the Checkme SQLite database: tables <c>lists</c>, <c>items</c>, <c>changes</c>
-/// and <c>applied_ops</c> for lists; <c>stores</c>, <c>store_sections</c>, <c>store_placements</c> and
+/// EF Core context for the Checkme SQLite database: tables <c>lists</c>, <c>items</c>, <c>changes</c>,
+/// <c>applied_ops</c> and <c>pictures</c> for lists; <c>stores</c>, <c>store_sections</c>, <c>store_placements</c> and
 /// <c>store_applied_ops</c> for stores. The schema is created and upgraded by migrations at startup
 /// (<see cref="ServiceCollectionExtensions.MigrateCheckmeDatabaseAsync"/>).
 /// </summary>
@@ -18,6 +18,8 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
     public DbSet<ChangeRow> Changes => Set<ChangeRow>();
 
     public DbSet<AppliedOpRow> AppliedOps => Set<AppliedOpRow>();
+
+    public DbSet<PictureRow> Pictures => Set<PictureRow>();
 
     public DbSet<StoreRow> Stores => Set<StoreRow>();
 
@@ -51,6 +53,7 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
             e.Property(r => r.Quantity).HasColumnName("quantity");
             e.Property(r => r.Unit).HasColumnName("unit").HasConversion<string>().HasMaxLength(8);
             e.Property(r => r.Barcode).HasColumnName("barcode").HasMaxLength(14);
+            e.Property(r => r.Picture).HasColumnName("picture");
             e.Property(r => r.UpdatedAt).HasColumnName("updated_at");
             e.Property(r => r.Removed).HasColumnName("removed");
             e.HasIndex(r => new { r.ListId, r.Position }).IsUnique();
@@ -71,6 +74,7 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
             e.Property(r => r.ItemQuantity).HasColumnName("item_quantity");
             e.Property(r => r.ItemUnit).HasColumnName("item_unit").HasConversion<string>().HasMaxLength(8);
             e.Property(r => r.ItemBarcode).HasColumnName("item_barcode").HasMaxLength(14);
+            e.Property(r => r.ItemPicture).HasColumnName("item_picture");
             e.Property(r => r.ItemUpdatedAt).HasColumnName("item_updated_at");
             e.Property(r => r.ItemRemoved).HasColumnName("item_removed");
         });
@@ -86,6 +90,19 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
             e.Property(r => r.ItemId).HasColumnName("item_id");
             e.Property(r => r.Reason).HasColumnName("reason").HasMaxLength(64);
             e.Property(r => r.AppliedAt).HasColumnName("applied_at");
+        });
+
+        modelBuilder.Entity<PictureRow>(e =>
+        {
+            e.ToTable("pictures");
+            e.HasKey(r => new { r.ListId, r.Id });
+            e.HasOne<ListRow>().WithMany().HasForeignKey(r => r.ListId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(r => r.ListId).HasColumnName("list_id");
+            e.Property(r => r.Id).HasColumnName("id");
+            e.Property(r => r.File).HasColumnName("file");
+            e.Property(r => r.Type).HasColumnName("type").HasConversion<string>().HasMaxLength(8);
+            e.Property(r => r.Size).HasColumnName("size");
+            e.Property(r => r.DeleteAfter).HasColumnName("delete_after");
         });
 
         modelBuilder.Entity<StoreRow>(e =>

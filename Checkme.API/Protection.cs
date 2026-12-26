@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
@@ -33,13 +34,17 @@ public sealed class RateLimitOptions
 
 /// <summary>
 /// api-v2.md rule 10 and PLAN.md D7 at the HTTP edge: CORS limited to configured origins, a rate limit per
-/// client IP (<c>429</c>), and a request body cap of 256 KB (<c>413</c>). Every rejection is a problem document.
+/// client IP (<c>429</c>), and a request body cap of 256 KB, or what the endpoint sets instead (<c>413</c>). Every rejection is a problem document.
 /// The item limit is enforced by the domain (<see cref="Checkme.BL.Domain.ListOps.MaxLiveItems"/>).
 /// </summary>
 public static class Protection
 {
     /// <summary>api-v2.md rule 10: request body 256 KB.</summary>
     public const long MaxRequestBodyBytes = 256 * 1024;
+
+    internal const string TooLargeTitle = "Request body too large.";
+
+    internal static string TooLargeDetail(long cap) => $"The body of this request may hold at most {cap} bytes.";
 
     private static readonly string[] ExposedHeaders = ["ETag", "Location", "Retry-After"];
 
@@ -113,18 +118,15 @@ public static class Protection
     /// </summary>
     private static Task CapRequestBody(HttpContext context, RequestDelegate next)
     {
+        var cap = context.GetEndpoint()?.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize ?? MaxRequestBodyBytes;
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
         {
-            feature.MaxRequestBodySize = MaxRequestBodyBytes;
+            feature.MaxRequestBodySize = cap;
         }
 
-        if (context.Request.ContentLength > MaxRequestBodyBytes)
+        if (context.Request.ContentLength > cap)
         {
-            return WriteProblem(
-                context,
-                StatusCodes.Status413PayloadTooLarge,
-                "Request body too large.",
-                $"A request body may hold at most {MaxRequestBodyBytes} bytes.");
+            return WriteProblem(context, StatusCodes.Status413PayloadTooLarge, TooLargeTitle, TooLargeDetail(cap));
         }
 
         return next(context);

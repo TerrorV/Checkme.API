@@ -8,6 +8,9 @@ public sealed class CheckmeApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"checkme-test-{Guid.NewGuid():N}.db");
 
+    /// <summary>Where the pictures are; made with the first one.</summary>
+    public string PictureFolder => Path.ChangeExtension(_dbPath, null) + "-pictures";
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -23,6 +26,11 @@ public sealed class CheckmeApiFactory : WebApplicationFactory<Program>
         if (disposing && File.Exists(_dbPath))
         {
             File.Delete(_dbPath);
+        }
+
+        if (disposing && Directory.Exists(PictureFolder))
+        {
+            Directory.Delete(PictureFolder, recursive: true);
         }
     }
 }

@@ -19,6 +19,8 @@ public sealed class OpValidatorTests
             Op.Add(Id(), Id(), "Eggs", barcode: "00000000"),
             Op.SetBarcode(Id(), Id(), "12345678901234"),
             Op.SetBarcode(Id(), Id()),
+            Op.SetPicture(Id(), Id(), Id()),
+            Op.SetPicture(Id(), Id()),
         ];
 
         Assert.Empty(OpValidator.Validate(ops));
@@ -54,6 +56,7 @@ public sealed class OpValidatorTests
         Op.SetBarcode(Id(), Id(), " 12345678"),
         Op.SetBarcode(Id(), Id(), "12345678\n"),
         Op.SetBarcode(Id(), Id(), "1234567a"),
+        Op.SetPicture(Id(), Id(), Guid.Empty),
         Op.SetBarcode(Id(), Id(), "\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668"), // digits, but not ASCII
     };
 

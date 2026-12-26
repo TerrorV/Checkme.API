@@ -4,12 +4,16 @@
   sqlite-backup.py backup SOURCE DEST   consistent copy of a live database (SQLite backup API),
                                         safe while the app writes; DEST is written atomically
   sqlite-backup.py check  DATABASE      integrity_check plus row counts per table
+  sqlite-backup.py pictures DATABASE FOLDER DEST
+                                        copies from FOLDER into the new folder DEST the pictures that
+                                        DATABASE, a copy of checkme.db, knows of (CM-103)
 
 The backup API copies the committed state including pages still in SOURCE's -wal file, so the
 copy is one self-contained file (no -wal/-shm). It keeps SOURCE's journal mode (WAL for both
 APIs), so a restored file behaves like the original.
 """
 import os
+import shutil
 import sqlite3
 import sys
 
@@ -56,12 +60,42 @@ def backup(source: str, dest: str) -> None:
     os.chmod(dest, 0o600)
 
 
+def pictures(database: str, folder: str, dest: str) -> None:
+    db = connect_existing(database)
+    try:
+        known = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pictures'").fetchone()
+        rows = db.execute("SELECT file, size FROM pictures").fetchall() if known else []
+    finally:
+        db.close()
+    os.makedirs(dest, mode=0o700)  # fails when it exists
+    missing = 0
+    for file, size in rows:
+        name = file.replace("-", "").lower()  # PictureFiles.PathOf
+        target = os.path.join(dest, name)
+        try:
+            shutil.copyfile(os.path.join(folder, name), target)
+        except FileNotFoundError:
+            missing += 1
+            continue
+        os.chmod(target, 0o600)
+        if os.path.getsize(target) != size:
+            os.remove(target)
+            missing += 1
+    print(f"{dest}: pictures={len(rows) - missing} missing={missing}")
+    if missing:
+        print(f"sqlite-backup: {missing} pictures are not in {folder}: deleted after {database} was copied, or lost",
+              file=sys.stderr)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 4 and argv[1] == "backup":
         backup(argv[2], argv[3])
         return 0 if check(argv[3]) else 1
     if len(argv) == 3 and argv[1] == "check":
         return 0 if check(argv[2]) else 1
+    if len(argv) == 5 and argv[1] == "pictures":
+        pictures(argv[2], argv[3], argv[4])
+        return 0
     print(__doc__, file=sys.stderr)
     return 2
 

@@ -370,6 +370,81 @@ public sealed class ListOpsTests
         Assert.Equal(item, Assert.Single(result.Changes).Item);
     }
 
+    // Rule 11 and CM-103: optional picture.
+    [Fact]
+    public void Rule11_SetPicture_sets_replaces_and_clears_and_is_noop_when_equal()
+    {
+        var (milk, first, second) = (Id(), Id(), Id());
+        var list = new DomainList(
+            Id(), 1, [new Item(milk, "Milk", ItemState.Outstanding, 2, Unit.L, T0, Barcode: "96385074")], [], [first, second]);
+
+        var result = ListOps.Apply(
+            list,
+            [
+                Op.SetPicture(Id(), milk),
+                Op.SetPicture(Id(), milk, first),
+                Op.SetPicture(Id(), milk, first),
+                Op.SetPicture(Id(), milk, second),
+                Op.SetPicture(Id(), milk),
+            ],
+            T1);
+
+        Assert.Equal(
+            [OpStatus.Noop, OpStatus.Applied, OpStatus.Noop, OpStatus.Applied, OpStatus.Applied],
+            result.Results.Select(r => r.Status));
+        Assert.Equal([first, second, null], result.Changes.Select(c => c.Item.Picture));
+        Assert.All(result.Changes, c => Assert.Equal(ChangeKind.QuantityChanged, c.Kind)); // older consumers know no other
+        Assert.Equal(new Item(milk, "Milk", ItemState.Outstanding, 2, Unit.L, T1, Barcode: "96385074"), list.Find(milk));
+    }
+
+    [Fact]
+    public void Rule11_SetPicture_with_a_picture_the_list_does_not_have_is_rejected()
+    {
+        var milk = AddItem("Milk");
+        var opId = Id();
+
+        var result = Apply(Op.SetPicture(opId, milk, Id()));
+
+        Assert.Equal(new OpResult(opId, OpStatus.Rejected, milk, OpReasons.PictureNotFound), Assert.Single(result.Results));
+        Assert.Empty(result.Changes);
+    }
+
+    [Fact]
+    public void Rule12_a_removed_item_has_no_picture_and_gets_none()
+    {
+        var (milk, picture) = (Id(), Id());
+        var list = new DomainList(
+            Id(), 1, [new Item(milk, "Milk", ItemState.Outstanding, null, null, T0, Picture: picture)], [], [picture]);
+
+        var result = ListOps.Apply(list, [Op.Remove(Id(), milk), Op.SetPicture(Id(), milk, picture)], T1);
+
+        Assert.Null(Assert.Single(result.Changes).Item.Picture);
+        Assert.Null(list.Find(milk)!.Picture);
+        Assert.Equal(OpReasons.NotFound, result.Results[1].Reason);
+    }
+
+    [Fact]
+    public void Ops_that_do_not_know_the_picture_keep_it()
+    {
+        var (milk, picture) = (Id(), Id());
+        var list = new DomainList(
+            Id(), 1, [new Item(milk, "Milk", ItemState.Done, null, null, T0, Picture: picture)], [], [picture]);
+
+        var result = ListOps.Apply(
+            list,
+            [
+                Op.Add(Id(), Id(), "milk", 2, Unit.L, "96385074"),
+                Op.Rename(Id(), milk, "Oat milk"),
+                Op.SetState(Id(), milk, ItemState.Done),
+                Op.SetQuantity(Id(), milk),
+                Op.SetBarcode(Id(), milk),
+            ],
+            T1);
+
+        Assert.Equal(5, result.Changes.Count);
+        Assert.All(result.Changes, c => Assert.Equal(picture, c.Item.Picture));
+    }
+
     // CM-060: optional barcode.
     [Fact]
     public void SetBarcode_sets_replaces_and_clears_and_is_noop_when_equal()

@@ -24,11 +24,14 @@ public sealed class List
     /// Stored op results. Must contain at least the results for every opId of the batch about to be
     /// applied; older entries may be left out.
     /// </param>
-    public List(Guid id, int version, IEnumerable<Item> items, IEnumerable<OpResult> appliedOps)
+    /// <param name="pictures">Ids of the pictures stored for the list; only ops that set a picture need them.</param>
+    public List(
+        Guid id, int version, IEnumerable<Item> items, IEnumerable<OpResult> appliedOps, IEnumerable<Guid>? pictures = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(version);
         Id = id;
         Version = version;
+        Pictures = pictures?.ToHashSet() ?? [];
         foreach (var item in items)
         {
             if (!_indexById.TryAdd(item.Id, _items.Count))
@@ -64,6 +67,9 @@ public sealed class List
     public int LiveCount { get; private set; }
 
     public IReadOnlyDictionary<Guid, OpResult> AppliedOps => _appliedOps;
+
+    /// <summary>The pictures an item can be given (rule 11).</summary>
+    public IReadOnlySet<Guid> Pictures { get; } = new HashSet<Guid>();
 
     public Item? Find(Guid itemId) => _indexById.TryGetValue(itemId, out var index) ? _items[index] : null;
 

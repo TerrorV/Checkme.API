@@ -9,8 +9,8 @@
 #   scripts/stack.sh restart            stop, then start
 #   scripts/stack.sh up                 build, then restart
 #   scripts/stack.sh status             processes, health, build info
-#   scripts/stack.sh backup             online copy of the databases into backups/<UTC time>/, key ring into backups-keyring/
-#   scripts/stack.sh restore DIR        stop, replace databases and key ring from a backup, start
+#   scripts/stack.sh backup             online copy of databases and pictures into backups/<UTC time>/, key ring into backups-keyring/
+#   scripts/stack.sh restore DIR        stop, replace databases, pictures and key ring from a backup, start
 #   scripts/stack.sh smoke [BASE_URL]   Check-me's Playwright e2e test (CM-037) against the running stack
 #
 # The client is built for the brand CHECKME_BRAND (a folder brand/<name>/ in Check-me; default domako).
@@ -28,6 +28,7 @@ backups="$stack/backups"
 keyring_backups="$stack/backups-keyring" # not in $backups: whoever has database and key ring has the engine keys
 recognition_data="$data/recognition"
 keyring="$data/recognition-keys" # RecognitionService refuses a key ring in or below its database's folder
+pictures="$data/checkme-pictures" # Checkme.API keeps the pictures of items beside checkme.db, under its name
 rid="linux-x64"
 services=(checkme-api recognition inventory gateway) # start order; stopped in reverse
 
@@ -69,6 +70,7 @@ load_config() {
   CHECKME_RATE_LIMIT="${CHECKME_RATE_LIMIT:-300}"
   CHECKME_RATE_WINDOW="${CHECKME_RATE_WINDOW:-00:01:00}"
   CHECKME_MAX_CHANGES="${CHECKME_MAX_CHANGES:-1000}"
+  CHECKME_MAX_PICTURE_BYTES="${CHECKME_MAX_PICTURE_BYTES:-52428800}"
   BACKUP_KEEP="${BACKUP_KEEP:-14}"
   CHECKME_BRAND="${CHECKME_BRAND:-domako}"
   CHECKME_API_DIR="${CHECKME_API_DIR:-$repo}"
@@ -274,6 +276,7 @@ cmd_start() {
   RateLimiting__PermitLimit="$CHECKME_RATE_LIMIT" \
   RateLimiting__Window="$CHECKME_RATE_WINDOW" \
   ChangeLog__MaxChangesPerList="$CHECKME_MAX_CHANGES" \
+  Pictures__MaxBytesPerList="$CHECKME_MAX_PICTURE_BYTES" \
     launch checkme-api "$app/checkme-api" "$app/checkme-api/Checkme.API"
   wait_until checkme-api "http://127.0.0.1:$CHECKME_PORT/health" 200 checkme-api
 
@@ -408,6 +411,10 @@ cmd_backup() {
   done
   [[ $found == 1 ]] || die "nothing to back up in $data"
   chmod 700 "$dest"
+  if [[ -f "$dest/checkme.db" ]]; then
+    # After the database, so that every picture in the copy was there; one deleted in between is reported.
+    python3 "$repo/scripts/sqlite-backup.py" pictures "$dest/checkme.db" "$pictures" "$dest/$(basename "$pictures")"
+  fi
   say "backup in $dest"
   if [[ -f "$dest/recognition.db" ]]; then
     # After the database, so that it has the key of every engine key in the copy.
@@ -424,7 +431,7 @@ cmd_backup() {
 
 cmd_restore() {
   load_config
-  local from="${1:-}" db live f was_running=0 aside keys="" restore=()
+  local from="${1:-}" from_pictures db live f was_running=0 aside keys="" restore=()
   [[ -n "$from" && -d "$from" ]] || die "usage: scripts/stack.sh restore <backup folder, e.g. $backups/20261214T120000Z>"
   from="$(cd "$from" && pwd)"
   for db in "${databases[@]}"; do
@@ -445,6 +452,16 @@ cmd_restore() {
       keys=""
     fi
   fi
+  # The pictures the restored database knows of: from the backup, or, when it has none (only checkme.db was brought
+  # back), those of them that are still here.
+  from_pictures="$from/$(basename "$pictures")"
+  if [[ ! -d "$from_pictures" ]]; then
+    echo "stack: $from has no pictures; those that checkme.db knows of are taken from $pictures" >&2
+    from_pictures="$pictures"
+  fi
+  rm -rf -- "$pictures.restoring"
+  python3 "$repo/scripts/sqlite-backup.py" pictures "$from/checkme.db" "$from_pictures" "$pictures.restoring" \
+    || die "the pictures could not be copied; nothing changed"
   if running_any; then
     was_running=1
     cmd_stop
@@ -462,6 +479,8 @@ cmd_restore() {
     chmod 600 "$live.restoring"
     mv -- "$live.restoring" "$live"
   done
+  [[ ! -e "$pictures" ]] || mv -- "$pictures" "$aside/"
+  mv -- "$pictures.restoring" "$pictures"
   if [[ -n "$keys" ]]; then
     mv -- "$keyring" "$aside/"
     (umask 077 && tar -C "$data" -xf "$keys")

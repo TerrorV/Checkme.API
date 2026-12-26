@@ -14,6 +14,7 @@ namespace Checkme.API;
 /// API needs anyway carries <see cref="RequiredAttribute"/> and stays required.</item>
 /// <item>Every <c>/api/v2</c> operation lists the problem documents of the HTTP edge: <c>429</c>, and <c>413</c>
 /// where it takes a body.</item>
+/// <item>A picture's body, in and out, is <c>image/jpeg</c> or <c>image/webp</c>.</item>
 /// <item>The event stream is described as <c>text/event-stream</c>.</item>
 /// <item>The <c>ETag</c> of a store is described on its <c>200</c> and <c>304</c>.</item>
 /// <item>The document carries no <c>servers</c> entry (it would name whichever host served it) and a title taken from <see cref="BrandingOptions"/>.</item>
@@ -38,6 +39,7 @@ public static class OpenApiContract
                 return Task.CompletedTask;
             });
             options.AddSchemaTransformer(OptionalFields);
+            options.AddOperationTransformer(PictureBodies); // before EdgeProblems, which looks for a body
             options.AddOperationTransformer(EdgeProblems);
             options.AddOperationTransformer(EventStream);
             options.AddOperationTransformer(StoreETag);
@@ -157,7 +159,7 @@ public static class OpenApiContract
         var problems = new List<(string Status, string Description)>();
         if (operation.RequestBody is not null)
         {
-            problems.Add(("413", "Request body larger than 256 KB."));
+            problems.Add(("413", $"Request body larger than {(operation.OperationId == "PutPicture" ? "1 MB" : "256 KB")}."));
         }
 
         problems.Add(("429", "Rate limit for this client exceeded; see Retry-After."));
@@ -178,6 +180,26 @@ public static class OpenApiContract
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>The bytes of a picture (api-v2.md, Pictures), not JSON.</summary>
+    private static Task PictureBodies(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken _)
+    {
+        if (operation.OperationId == "PutPicture")
+        {
+            operation.RequestBody = new OpenApiRequestBody { Required = true, Content = PictureContent() };
+        }
+        else if (operation.OperationId == "GetPicture"
+            && operation.Responses?.TryGetValue("200", out var ok) == true && ok is OpenApiResponse response)
+        {
+            response.Content = PictureContent();
+        }
+
+        return Task.CompletedTask;
+
+        static Dictionary<string, OpenApiMediaType> PictureContent() => new[] { "image/jpeg", "image/webp" }.ToDictionary(
+            type => type,
+            _ => new OpenApiMediaType { Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" } });
     }
 
     /// <summary>The store's version travels as <c>ETag</c> too (stores-v2.md).</summary>

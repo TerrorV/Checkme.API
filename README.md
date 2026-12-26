@@ -37,12 +37,13 @@ Settings come from `Checkme.API/appsettings.json`, then `appsettings.{Environmen
 | `RateLimiting:PermitLimit` | `300` | Requests per client IP per window; then `429` with `Retry-After`. `/health` is not limited. |
 | `RateLimiting:Window` | `00:01:00` | Length of the rate-limit window. |
 | `ForwardedHeaders:Enabled` | `false` | Honour `X-Forwarded-For`/`X-Forwarded-Proto` from a loopback peer (one hop), so the rate limit counts per client behind a reverse proxy on the same host. Set by the local stack. |
+| `Pictures:MaxBytesPerList` | `52428800` (50 MB) | Bytes the pictures of one list may take together (api-v2.md rule 13); `0` refuses every upload. The files are in a folder beside the database, named after it: `checkme-pictures/` for `checkme.db`. |
 | `Events:HeartbeatInterval` | `00:00:25` | Time between heartbeat comments on `GET .../events`. |
 | `Logging:LogLevel:*` | `Information`; `Microsoft.AspNetCore` and `Microsoft.EntityFrameworkCore` `Warning` | Standard .NET log levels per category. |
 | `Logging:Console:FormatterName` | `json` (Development: `simple`) | Console log format: one JSON object per line, UTC timestamps. |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | `Development` adds the developer CORS origins and plain-text logs. |
 
-Fixed limits (api-v2.md rule 10): request bodies over 256 KB get `413`; a list holds at most 2,000 live items (a further `add` is `rejected` with reason `list_full`); a store holds at most 100 sections and 2,000 placements (`store_full`), and its map 4 to 40 columns and rows. `GET .../changes?since=N` with `N` older than the oldest kept change gets `410`, and the client reloads the list.
+Fixed limits (api-v2.md rule 10): request bodies over 256 KB (a picture: 1 MB) get `413`; a list holds at most 2,000 live items (a further `add` is `rejected` with reason `list_full`); a store holds at most 100 sections and 2,000 placements (`store_full`), and its map 4 to 40 columns and rows. `GET .../changes?since=N` with `N` older than the oldest kept change gets `410`, and the client reloads the list.
 
 ### Gateway: accounts
 
@@ -65,7 +66,7 @@ How to register the app with Google, Facebook, Okta or another provider, and wha
 ## Operations
 
 - **Request log**: one entry per request when it completes (an event stream logs when it closes), category `Checkme.API.Requests`, with the fields `Method`, `Route` (the route template such as `/api/v2/lists/{listId:guid}/ops`, or `-` when nothing matched), `StatusCode`, `ElapsedMs` and `TraceId`. It never holds the raw path or query (list and store IDs grant access), headers, bodies or item names. Raise `Logging:LogLevel:Checkme.API.Requests` to `Warning` to silence it.
-- **Backup**: committed writes can sit in `checkme.db-wal` until a checkpoint, so never copy `checkme.db` alone while the app runs. Copy `checkme.db`, `checkme.db-wal` and `checkme.db-shm` together with the app stopped, or take a consistent copy online with `sqlite3 checkme.db "VACUUM INTO '/backup/checkme.db'"` (or the SQLite backup API).
+- **Backup**: committed writes can sit in `checkme.db-wal` until a checkpoint, so never copy `checkme.db` alone while the app runs. Copy `checkme.db`, `checkme.db-wal` and `checkme.db-shm` together with the app stopped, or take a consistent copy online with `sqlite3 checkme.db "VACUUM INTO '/backup/checkme.db'"` (or the SQLite backup API). Then copy the folder `checkme-pictures/`; a file in it that the database copy does not know, or the other way round, does no harm: such a picture shows as not there. `scripts/sqlite-backup.py pictures` copies exactly those the copy knows.
 - **Health**: `GET /health` is `200` with `{"status":"Healthy","service":"Checkme API"}` when the database can be written and `503` with status `Unhealthy` otherwise (for example a read-only file or directory, or a missing directory). The probe takes the write lock, creates a table and rolls back, so it keeps nothing. After making a read-only database file writable again, restart the app: SQLite keeps using the read-only handle it already opened. `/health` reports what a connection can do: with connection pooling (the default) the pooled connection keeps its open file handles and `-wal`/`-shm`, so a permission change while the app runs may show neither in writes nor in `/health` until the connection is reopened (restart).
 
 ## Local stack
@@ -78,7 +79,7 @@ The same stack also runs on a test phone (Termux), deployed with `scripts/phone-
 
 ## Endpoints
 
-- `POST /api/v2/lists`, `GET /api/v2/lists/{listId}`, `POST /api/v2/lists/{listId}/ops`, `GET /api/v2/lists/{listId}/changes?since=N` - see [docs/api-v2.md](docs/api-v2.md). Errors are RFC 7807 problem documents; malformed input is `400` with an `errors` map.
+- `POST /api/v2/lists`, `GET /api/v2/lists/{listId}`, `POST /api/v2/lists/{listId}/ops`, `GET /api/v2/lists/{listId}/changes?since=N`, `PUT` and `GET /api/v2/lists/{listId}/pictures/{pictureId}` - see [docs/api-v2.md](docs/api-v2.md). Errors are RFC 7807 problem documents; malformed input is `400` with an `errors` map.
 - `POST /api/v2/stores`, `GET /api/v2/stores/{storeId}` (with `ETag`), `POST /api/v2/stores/{storeId}/ops` - see [docs/stores-v2.md](docs/stores-v2.md).
 - `GET /health` - `200` when the database is reachable and writable, `503` otherwise (see Operations).
 - `GET /openapi/v2.json` - OpenAPI document, committed as `docs/openapi-v2.json` (a test fails when they differ; regenerate with `CHECKME_UPDATE_OPENAPI=1 dotnet test --filter OpenApiDocumentTests`).

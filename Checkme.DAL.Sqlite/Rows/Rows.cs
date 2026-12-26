@@ -33,6 +33,8 @@ public sealed class ItemRow
 
     public string? Barcode { get; set; }
 
+    public Guid? Picture { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 
     public bool Removed { get; set; }
@@ -61,6 +63,8 @@ public sealed class ChangeRow
 
     public string? ItemBarcode { get; set; }
 
+    public Guid? ItemPicture { get; set; }
+
     public DateTimeOffset ItemUpdatedAt { get; set; }
 
     public bool ItemRemoved { get; set; }
@@ -80,4 +84,23 @@ public sealed class AppliedOpRow
     public string? Reason { get; set; }
 
     public DateTimeOffset AppliedAt { get; set; }
+}
+
+/// <summary>Table <c>pictures</c>: what is known of each picture; its bytes are in <see cref="PictureFiles"/>.</summary>
+public sealed class PictureRow
+{
+    public Guid ListId { get; set; }
+
+    public Guid Id { get; set; }
+
+    /// <summary>Name of the file that holds it.</summary>
+    public Guid File { get; set; }
+
+    public PictureType Type { get; set; }
+
+    /// <summary>Length in bytes.</summary>
+    public long Size { get; set; }
+
+    /// <summary>Null while an item uses the picture, else when it is to be deleted (rule 12).</summary>
+    public DateTimeOffset? DeleteAfter { get; set; }
 }
