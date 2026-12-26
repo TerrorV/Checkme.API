@@ -12,7 +12,9 @@ Relaunch Checkme as a small, dependable shared checklist and the household's fro
 3. InventoryService can read purchases and add items through a stable contract.
 4. The same web app shows the inventory screens (intake, stock, deductions, reorder).
 
-Out of scope: accounts and login, native apps, file attachments.
+Since 2026-12-26 the direction is wider (D21, owner-questions Q-10): one inventory platform for individuals and small businesses, with the checklist as one view of it and as a plain offline checklist without an account.
+
+Out of scope: native apps, attachments other than an item's picture (D24).
 
 ## Where the project stands (verified 2026-12-12 by reading the code; the old API was not run)
 
@@ -42,20 +44,24 @@ Out of scope: accounts and login, native apps, file attachments.
 | D4 | Offline is an outbox: apply locally, queue in IndexedDB, replay in order; on start send the outbox, then fetch changes since the last `version`. | No client-side merge logic. |
 | D5 | Persistence: EF Core + SQLite, one file, migrations at startup. | Change 3. |
 | D6 | Live updates: server-sent events carrying only the new `version`; the client then fetches changes. | One code path for live and catch-up. |
-| D7 | A list ID is a secret link. No endpoint enumerates lists. File upload is removed. | Closes the open doors without adding accounts. |
+| D7 | (With accounts on, only for documents shared by link: D22.) A list ID is a secret link. No endpoint enumerates lists. File upload is removed. | Closes the open doors without adding accounts. |
 | D8 | `net10.0` (LTS to November 2028); Vite, current React and MUI, TypeScript, Vitest. | Supported platforms. |
 | D9 | **Hosting (owner 2026-12-14):** for now everything runs locally on the Engineering node for testing; no production deploy. Production shape (Azure; options in owner-questions Q-03) is deferred to CM-053. The local stack (CM-051) keeps the original shape: published APIs + built client on one origin, SQLite on local disk, backed up. | Owner wants to test locally first; the Azure static-web-app deploy of the old client cannot be reproduced here. |
 | D10 | **Revised 2026-12-13 (owner):** no legacy import. The owner treats the `checkme` blob data as invalid, so v2 starts with an empty database; CM-020, CM-021 and CM-036 are dropped. | Owner: "assume the blob is filled with invalid data". |
-| D11 | Inventory screens live in this client, talking to InventoryService directly with its API key (stored in the browser). | One app for the household; InventoryService stays API-only. |
+| D11 | (With accounts on there is no address or key to enter: D21.) Inventory screens live in this client, talking to InventoryService directly with its API key (stored in the browser). | One app for the household; InventoryService stays API-only. |
 | D12 | Agents commit on local branch `dev` in each repo. Pushing, merging to `main` and deploying are owner-approved steps. | A push to `main` is a production deploy today. |
 | D13 | **Scan to check off (owner 2026-12-18).** An item may carry a `barcode`. The client scans with the camera and ticks the matching outstanding item; an unknown code is linked once by the user and remembered. Checkme itself never calls a product database; lookups go through InventoryService when it is configured. | The checklist stays usable alone; the second scan of a product needs no typing. |
 | D14 | **Photo recognition (owner 2026-12-18)** of a single item, a receipt or a cart is offered when InventoryService has an engine configured. It only proposes ticks and additions; the user confirms. Photos are not stored. | A cart photo misses hidden items; a wrong automatic tick is worse than one extra tap. |
-| D15 | **White label (owner 2026-12-18).** Branding is a build-time brand file in the client (name, icons, colours, language, feature switches) plus a configured product name in each API. One deployment per brand; brands are for other businesses, each with its own installation; no shared instances, no accounts (owner 2026-12-22, CM-073). | Smallest model that lets the apps ship under another name without forking the code. |
+| D15 | **Revised by D21 for the shared service; still true for a brand that wants its own installation.** **White label (owner 2026-12-18).** Branding is a build-time brand file in the client (name, icons, colours, language, feature switches) plus a configured product name in each API. One deployment per brand; brands are for other businesses, each with its own installation; no shared instances, no accounts (owner 2026-12-22, CM-073). | Smallest model that lets the apps ship under another name without forking the code. |
 | D16 | **Store sections and layout map (owner 2026-12-21; approved 2026-12-22).** A store is its own synced document with ordered sections and item placements ([stores-v2.md](stores-v2.md)); the shopping view groups outstanding items by section in walking order; then a schematic grid map. The device chooses the store for a list, and stores are shared by link, so the list contract does not change. No change feed or event stream (simpler than the lead's 12-21 note: stores are small and change rarely). Not scheduled: learned order, category defaults, layout files for the community, live sharing. Background: [analysis/store-layout.md](analysis/store-layout.md). | Grouping by section is useful alone; the map builds on it. |
 | D17 | **Home brand (owner 2026-12-22: "surprize me").** The owner's own build is the brand `domako`: name Domako (from Bulgarian домакин, householder; reads the same in all three languages), deep teal with warm amber, dark mode, every feature on. The default brand stays Check-me. The local stack builds `domako`. The name was not checked for trademarks; do that before selling anything under it. | The owner is the first brand; the same code serves business customers. |
 | D18 | **Languages (owner 2026-12-22: "localization is a must").** English, Bulgarian and Spanish in every brand. The language is the user's choice, else the browser's, else the brand's `language`. Texts live in typed catalogues in the client, split so a switched-off feature leaves no text in the build. APIs stay English: the client words errors from status and fields. User data is never translated. | New screens are written in all three languages from the start, so this comes before the store screens. |
 | D19 | **Recognition is its own service with bring your own key (owner 2026-12-22).** RecognitionService (own local repo) holds the engines and the key; the app reaches it only through InventoryService. The key is entered in the app by whoever holds the admin key. Its decisions: that repo's docs/PLAN.md. | Each business pays its own provider; the browser never keeps or reads back a key. |
 | D20 | **Share by QR code (owner 2026-12-23: "initially i intended to share list via perhaps a qr code scanned from the app"; "Yes add to backlog").** A list's share link is also shown as a QR code, and the app can scan such a code to open the list; the same for a store. The code holds the share link and nothing else, so D7 is unchanged: whoever can see the code can edit the list. Scanning takes only the ID from the code and opens it on this origin; the app never navigates to a scanned address. | Joining a household list without typing or sending a link; no accounts, no API change. |
+| D21 | **One shared service with accounts (owner 2026-12-26: "yes ii approve").** Contract: [accounts-v1.md](accounts-v1.md). Accounts, sessions, parties and the document registry live in the gateway with their own SQLite file; services stay on loopback and trust the gateway's key and party headers. Sign-in by ASP.NET Core's own OpenID Connect and Facebook handlers: Google first, then Facebook, Okta or any other OpenID Connect provider by configuration; no passwords and no separate identity server. InventoryService keeps one database file per party. Everything is off by default, so an installation for one brand works as before. | The gateway already sees every call. One file per party keeps parties apart without touching the ledger or its rules, and makes export and deletion simple. |
+| D22 | **Two ways to share (owner 2026-12-26: "both options: to join a household or to do a simple shopping for a one off event(but the second could be dropped if adds too much complexity)").** An invitation makes someone a member, after signing in. A list set to "anyone with the link" opens without an account, as links do today, until its party switches that off or ends the list. New lists of a household are for members only. Creating a list online needs an account; opening a shared one does not. | The one-off share is today's link and QR code plus one switch, so it costs little and stays. |
+| D23 | **Lead's working assumptions,** easy to change later: a person can belong to several parties; roles are owner and member; no e-mail address is stored; accounts exist before anything is opened to the public. | Q-10 left these to be answered; none blocks the work. |
+| D24 | **Offline checklist and pictures (Q-10).** Without an account a list lives on the device only, with no server call; signing in copies such lists to the account once. An item can carry one picture taken by the user, made smaller on the device; it belongs to the list item. | The app is useful before signing up; own photos raise no licence question. |
 
 ## Milestones
 
@@ -77,6 +83,11 @@ Sizes: S = 0.5d, M = 1.5d. Estimates compare options; they are not commitments.
 | M11 Store map | CM-081, CM-084, CM-085 | API + Client | A map drawn on a phone-sized screen highlights the sections that still hold outstanding items | 3.5d |
 | M12 Recognition service | CM-086, CM-087 (with REC-001..007, INV-092) | API + Client | A key entered in the app makes the photo button appear; photos are answered through RecognitionService | 3d |
 | M13 Share by QR code | CM-088..090 | Client | One phone shows a list's code, a second one scans it in the app and both see the same list; the same for a store | 2d |
+| M14 Accounts and households | CM-091..100, INV-093..095 | API + Client + Inventory | On the local stack with test sign-in: two people in one household see the same lists and stock, a third account sees neither, and a guest opens a one-off list by QR code without signing in | 15d |
+| M15 Own key per household | REC-008, INV-096, CM-105 | Recognition + Inventory + Client | Two households use different keys and limits; neither can see or spend the other's | 4d |
+| M16 Offline checklist and pictures | CM-101..104 | Client + API | A list made without a server survives a reload and arrives once in the account after signing in; a picture taken on one device shows on another | 5.5d |
+| M17 Will run out (outline, not scheduled) | - | Inventory + Client | Estimates next to exact amounts, expiry dates, place codes, gentle rechecks, several shots of one cart as one trip (60 minutes). Open points: analysis/platform-direction.md, decision 1 | - |
+| M18 Products and batches (outline, not scheduled) | - | Inventory + Client | "Sell 3 muffins" and "a batch of 20 muffins" as one step each | - |
 
 The Client track can start CM-030 as soon as CM-001 is done and needs CM-016 from CM-032 on. M4 needs InventoryService M2-M4 for the matching screens.
 
@@ -96,6 +107,7 @@ Three agents can work at once, one per repo. The only cross-repo waits are CM-01
 | --- | --- | --- |
 | CM-002 | Approve pushing `dev` branches to GitHub | Work stays local on the node |
 | CM-053 | Production hosting shape and domain (deferred) | Everything runs locally |
+| CM-106 | Register the app with Google (then Facebook, Okta) and enter the client secrets privately | Test sign-in on the local stack |
 | CM-052 | Approve production cutover | Azure production keeps running the old version |
 
 ## Risks
@@ -105,4 +117,5 @@ Three agents can work at once, one per repo. The only cross-repo waits are CM-01
 - **Hosting choice changes late.** Packaging is one task (CM-051); a server database would add one provider-swap task per service.
 - **Phone cameras need HTTPS.** Scan and photo features are built and tested on the node (Chromium fake camera) but cannot be used from a phone until production hosting exists (CM-053).
 - **iPhone scanning** depends on the bundled fallback library; it is tested by component tests only until a real device can reach the app.
-- **List ID as the only secret** remains, by design (D7). Rate limiting and no enumeration are the mitigations.
+- **The gateway is the only guard** between parties once accounts are on: a mistake there shows one household another's data. Each rule of accounts-v1.md has a test, and the services listen on loopback only.
+- **List ID as the only secret** remains for documents shared by link, by design (D7, D22). Rate limiting and no enumeration are the mitigations.

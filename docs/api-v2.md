@@ -7,7 +7,7 @@ Machine-readable form: [`openapi-v2.json`](openapi-v2.json), the document the AP
 Stores (sections and layout of a shop) are a separate document type: [stores-v2.md](stores-v2.md).
 
 Base path `/api/v2`. JSON, camelCase; numbers are JSON numbers (`"2"` is not accepted for `2`); absent optional fields are left out of responses (never `null`). Times are UTC ISO-8601. Errors are RFC 7807 problem documents (`application/problem+json`).
-There is no login. A list's GUID is its access secret. No endpoint lists or searches lists.
+With accounts on, the gateway decides who reaches a list ([accounts-v1.md](accounts-v1.md)); this API itself knows no login: a list's GUID is its access secret. No endpoint lists or searches lists.
 
 ## Types
 

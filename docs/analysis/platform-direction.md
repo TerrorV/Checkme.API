@@ -1,7 +1,7 @@
 # Platform direction: inventory first, accounts, one shared service
 
-Status: **proposal for the owner to review. Nothing in PLAN.md, the contracts or the backlogs changes until the
-owner approves it.** Written 2026-12-25 by the OpenClaw main agent from the owner's messages in the Personal
+Status: **approved by the owner 2026-12-26** ("yes ii approve"; owner-questions Q-10). Decisions are in PLAN.md D21 to D24;
+this page is the background, and its open decision 1 (forecasting, rechecks, batches) is still open. Written 2026-12-25 by the OpenClaw main agent from the owner's messages in the Personal
 Inventory topic. Asked under owner-questions Q-10.
 
 ## What the owner said

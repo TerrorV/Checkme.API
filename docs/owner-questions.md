@@ -42,7 +42,7 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Working assumption: recognition is built and tested against the fake; the feature stays hidden.
 
 ## Q-08 White-label terms (CM-073)
-- Status: ANSWERED 2026-12-22. Owner: "yes other businesses", confirming the lead's proposal "for other people or businesses, with a separate installation for each". The owner also asked what customization is envisioned for own use; no decision on that yet.
+- Status: REPLACED by Q-10 on 2026-12-26 for shared instances and accounts. ANSWERED 2026-12-22. Owner: "yes other businesses", confirming the lead's proposal "for other people or businesses, with a separate installation for each". The owner also asked what customization is envisioned for own use; no decision on that yet.
 - Question: are the brands for the owner's own use, or for other people or businesses? May brands share an instance?
 - Working assumption: one deployment per brand, no shared instances, no accounts.
 
@@ -51,6 +51,8 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Lead's choice: Domako, teal and amber (D17). Easy to change: one folder, `brand/domako/`.
 
 ## Q-10 Platform direction: inventory first, accounts, one shared service (docs/analysis/platform-direction.md)
-- Status: OPEN. Owner 2026-12-24 and 2026-12-25 described the product as an inventory service for individuals and small businesses with the checklist as one view of it, sign-in through outside providers "at some point", an offline checklist without registration, and "a single service (serving many individuals or SMEs)" with white label or a separate installation for a big brand. Written up as a proposal; not yet approved as a plan change.
+- Status: ANSWERED 2026-12-26 on the direction and on sharing. Owner: "1 the new direction is the accounts and all? If so then yes ii approve", and on a list's QR code: "Id expect both options: to join a household or to do a simple shopping for a one off event(but the second could be dropped if adds too much complexity)". Result: PLAN D21 to D24, contract accounts-v1.md, tasks CM-091..106, INV-093..096, REC-008. This withdraws Q-08's "no shared instances, no accounts".
+- Still open, needed before M17 and M18 are split into tasks: how estimates and rechecks behave, and products and batches (platform-direction.md, decision 1). The lead's assumptions on the rest are PLAN D23.
+- Background: Owner 2026-12-24 and 2026-12-25 described the product as an inventory service for individuals and small businesses with the checklist as one view of it, sign-in through outside providers "at some point", an offline checklist without registration, and "a single service (serving many individuals or SMEs)" with white label or a separate installation for a big brand.
 - Question: approve the direction, and answer its seven open decisions (forecasting, sharing without an account, parties and roles, sign-in service, when, data, withdrawing Q-08).
-- Working assumption: the plans stay as they are (secret links, API key, one installation per brand) until the owner approves. Note: this contradicts the answer recorded under Q-08.
+- Working assumption: PLAN D23.

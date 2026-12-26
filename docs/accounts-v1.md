@@ -1,0 +1,81 @@
+# Accounts, households and shared documents - contract
+
+Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); not built yet (CM-091..096, INV-093..095). Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`.
+
+Accounts live in the gateway: it signs people in, keeps the session, knows who belongs where, and forwards calls to the services behind it. The services never see a session and the browser never sees a service key.
+
+With `Accounts:Enabled=false` (the default) nothing on this page exists and the gateway behaves as before.
+
+## Words
+
+- **Account**: one person, known by provider and the provider's subject. We store that pair and a display name. No password, no e-mail address, no provider token. Two providers are two accounts; they are never joined because an e-mail address matches.
+- **Party**: a household or a business; "household" in the app. An individual is a party of one. A person can belong to several.
+- **Document**: a list or a store of Checkme.API, registered to one party.
+
+## Types
+
+```
+Me         { id: guid, displayName: string(1..60), parties: [{ id, name, role }] }
+Party      { id: guid, name: string(1..60), members: [{ accountId, displayName, role }] }
+role       "owner" | "member"
+Invitation { id: guid, expiresAt: time, usesLeft: int }          // the token is shown once, when created
+Document   { id: guid, kind: "list" | "store", name: string(1..100), access: "members" | "link", feedsInventory: bool, ended: bool }
+```
+
+## Endpoints
+
+Base path `/accounts/v1`. All but the first three need a session: `401` (`signed_out`). A party the caller does not belong to is a `404`, never a `403`. A member doing an owner's work: `403` (`owner_only`).
+
+| Call | Who | Result |
+| --- | --- | --- |
+| `GET /providers` | anyone | `200 [{ name, displayName }]`, those that are configured |
+| `GET /signin/{provider}?returnUrl=` | anyone | Redirect to the provider and back. `returnUrl` is a path on this origin, anything else is replaced by `/`. |
+| `POST /signout` body `{ everywhere?: bool }` | anyone | `204`; `everywhere` ends every session of the account |
+| `GET /me`, `PATCH /me { displayName }` | account | `200 Me` |
+| `DELETE /me` | account | `204`. Deletes the account and its memberships. `409` (`last_owner`) while it is the only owner of a party with other members; parties of which it is the only member are deleted with it. |
+| `POST /parties { id?, name }` | account | `201 Party`, caller is owner. The same `id` again by the same owner: `200`. |
+| `GET /parties/{p}` | member | `200 Party` |
+| `PATCH /parties/{p} { name }` | owner | `200 Party` |
+| `DELETE /parties/{p}` | owner | `204`. Ends every document and deletes the party's inventory. |
+| `PATCH /parties/{p}/members/{a} { role }` | owner | `200`; `409` (`last_owner`) |
+| `DELETE /parties/{p}/members/{a}` | owner, or the member itself | `204`; `409` (`last_owner`) |
+| `POST /parties/{p}/invitations` | owner | `201 Invitation` plus `token`: 7 days, 20 uses, role `member` |
+| `GET /parties/{p}/invitations`, `DELETE .../{id}` | owner | open invitations; withdraw one |
+| `POST /invitations/look { token }` | account | `200 { partyName, invitedBy }`; `404` (`invitation_invalid`) when unknown, used up, expired or withdrawn, without saying which |
+| `POST /invitations/accept { token }` | account | `200 Party`; already a member: `200`, no use counted |
+| `GET /parties/{p}/documents` | member | `200 Document[]` |
+| `PUT /parties/{p}/documents/{id} { kind, name, access, feedsInventory }` | member | `200` or `201`; repeatable. `409` (`other_party`) when another party has the document. `feedsInventory` is for lists only. |
+| `DELETE /parties/{p}/documents/{id}` | member | `204`; `ended`: nobody can open it any more, also not by link |
+
+Tokens travel in a body, never in a path or a query, so they are in no log. The app's link is `<origin>/#/join/{token}`.
+
+## Forwarded calls
+
+| Path | Rule |
+| --- | --- |
+| `/api/v2/lists/{id}/**`, `/api/v2/stores/{id}/**` | `access: members`: a session of a member, else `401` (`signed_out`) or `404`. `access: link`: anyone who has the ID, as today; no account needed. Ended: `404`. Not registered (made before accounts): anyone who has the ID, as today. |
+| `POST /api/v2/lists`, `POST /api/v2/stores` | A session, and an `id` already registered to a party of the caller; else `401` or `403` (`not_registered`). |
+| `/parties/{p}/inventory/**` | A member. The prefix is removed; the gateway adds the service key, `X-Party-Id`, `X-Member-Id` and `X-Member-Role`. |
+| `/inventory/**` | `404` with accounts on. |
+
+- The gateway removes `X-Api-Key`, `X-Party-Id`, `X-Member-Id` and `X-Member-Role` from every incoming request before it adds its own, and never forwards the session cookie.
+- `/api/internal/**` of InventoryService is never forwarded.
+- An open event stream of a document whose access changed may live on until it reconnects: it carries version numbers only, and the read that follows is checked.
+
+## Rules
+
+1. Session: a cookie, `HttpOnly`, `SameSite=Lax`, `Secure`, `__Host-` prefix, 30 days sliding, checked against the database on every request, so removing a member or `everywhere` works at once.
+2. Every changing call to this origin that uses the session needs an `Origin` header equal to the configured `Accounts:PublicOrigin`; else `403` (`bad_origin`).
+3. `Accounts:PublicOrigin` must be `https`, except with `Accounts:AllowInsecureHttp=true` (test hosts; the cookie is then without `Secure` and prefix, and a warning is logged at each start).
+4. Test sign-in (`Accounts:TestSignIn=true`) offers a provider `test` that takes any name. The gateway refuses to start when it is on together with a real provider or without `AllowInsecureHttp`.
+5. Rate limits per address on sign-in and invitation calls (`429`).
+6. Accounts, sessions, parties and documents are in a SQLite file of their own. Invitation tokens are stored as hashes. Logs hold IDs, never names, tokens or cookies.
+
+## What InventoryService gets
+
+With `Parties:Folder` set it serves many parties, each with a database file of its own, chosen by `X-Party-Id`. Without it, it is the single installation it is today.
+
+| Internal call (service key) | Result |
+| --- | --- |
+| `PUT /api/internal/parties/{p}/intake-lists { listIds }` | `204`; the lists whose ticked items feed this party's intake. The gateway sends it whenever `feedsInventory` or a document changes, and for all parties at its start. |
+| `DELETE /api/internal/parties/{p}` | `204`, also when there was none; deletes the party's file |
