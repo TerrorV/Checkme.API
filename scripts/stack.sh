@@ -649,18 +649,24 @@ check_recognition() { # origin; the app is told what RecognitionService says, an
   echo "photo recognition: OK (${told:-each household has its own answer})"
 }
 
-stop_smoke_gateway() {
-  local pid
-  pid="$(pid_of smoke-gateway)" || return 0
-  kill -TERM "$pid" 2>/dev/null || true
-  rm -f "$run/smoke-gateway.pid"
+stop_smoke_helpers() {
+  local s pid
+  for s in smoke-clients smoke-gateway; do
+    pid="$(pid_of "$s")" || continue
+    kill -TERM "$pid" 2>/dev/null || true
+    rm -f "$run/$s.pid"
+  done
+}
+
+unused_ports() { # two free ports on loopback
+  python3 -c 'import socket; s=[socket.create_server(("127.0.0.1", 0)) for _ in range(2)]; print(*[x.getsockname()[1] for x in s])'
 }
 
 cmd_smoke() {
   load_config
   # The browser runs on this node and uses loopback: the camera and the service worker, which the tests need,
   # work on plain HTTP only there. The network origin gets the route checks.
-  local base="${1:-http://127.0.0.1:$STACK_PORT}" client brand port tests
+  local base="${1:-http://127.0.0.1:$STACK_PORT}" client brand port spare gateway_port="$STACK_PORT" tests
   client="$(cd "$CHECKME_CLIENT_DIR" && pwd)"
   [[ -d "$client/node_modules/@playwright/test" ]] || die "$client has no node_modules: run npm ci there first"
 
@@ -676,19 +682,27 @@ cmd_smoke() {
   # sign in need accounts, and the others make lists without an account, which works only with accounts off.
   if [[ "$CHECKME_ACCOUNTS" == test ]]; then
     mapfile -t tests < <(grep -l accountPages "$client"/e2e/*.e2e.ts)
-    if [[ -z "${1:-}" && "$CHECKME_PUBLIC_ORIGIN" != "$base" ]]; then
-      # The gateway takes changes from its one origin only: a second one for loopback, on the same data and services.
-      port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-      base="http://127.0.0.1:$port"
-      trap stop_smoke_gateway EXIT
-      launch_gateway smoke-gateway 127.0.0.1 "$port" "$base" 100000
-      wait_until smoke-gateway "$base/health" 200 smoke-gateway
-      say "a second gateway for the browser on $base, until the tests are done"
-    fi
   else
     mapfile -t tests < <(grep -L accountPages "$client"/e2e/*.e2e.ts)
   fi
   [[ ${#tests[@]} -gt 0 ]] || die "$client/e2e has no tests for accounts=$CHECKME_ACCOUNTS"
+
+  if [[ -z "${1:-}" ]]; then
+    trap stop_smoke_helpers EXIT
+    read -r port spare < <(unused_ports)
+    base="http://127.0.0.1:$port"
+    if [[ "$CHECKME_ACCOUNTS" == test ]]; then
+      # The gateway takes changes from its one origin only: a second one for the browser's, on the same data and services.
+      gateway_port="$spare"
+      launch_gateway smoke-gateway 127.0.0.1 "$gateway_port" "$base" 100000
+      wait_until smoke-gateway "http://127.0.0.1:$gateway_port/health" 200 smoke-gateway
+      say "a second gateway for the browser on 127.0.0.1:$gateway_port, until the tests are done"
+    fi
+    # As one client the tests would use up CHECKME_RATE_LIMIT, which stays as it is.
+    launch smoke-clients "$run" python3 "$repo/scripts/smoke-clients.py" "$port" "$gateway_port"
+    wait_until smoke-clients "$base/health" 200 smoke-clients
+    say "the browser uses $base, which reaches the gateway from many addresses, until the tests are done"
+  fi
   BRAND="$brand" CHECKME_E2E_BASE_URL="$base" CHECKME_E2E_ACCOUNTS_URL="$base" CHECKME_E2E_INVENTORY=1 \
     CHECKME_E2E_OUTPUT_DIR="$stack/smoke-results" \
     node "$client/node_modules/@playwright/test/cli.js" test --config "$client/playwright.config.ts" "${tests[@]}"
