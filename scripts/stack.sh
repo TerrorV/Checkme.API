@@ -12,7 +12,10 @@
 #   scripts/stack.sh backup             online copy of databases and pictures into backups/<UTC time>/, key ring into backups-keyring/
 #   scripts/stack.sh restore DIR        stop, replace databases, pictures and key ring from a backup, start
 #   scripts/stack.sh smoke [BASE_URL]   Check-me's Playwright e2e test (CM-037) against the running stack
+#   scripts/stack.sh first-household OWNER NAME [LIST]
+#                                       accounts on: give the inventory from before accounts, and a list, to a household
 #
+# Accounts with test sign-in (docs/accounts-v1.md) are on with CHECKME_ACCOUNTS=test, off without.
 # The client is built for the brand CHECKME_BRAND (a folder brand/<name>/ in Check-me; default domako).
 # Stack folder: $CHECKME_STACK_DIR (default ~/checkme-stack). Settings: $CHECKME_STACK_DIR/config/stack.env,
 # created from deploy/local/stack.env.sample. Nothing here talks to production.
@@ -28,6 +31,7 @@ backups="$stack/backups"
 keyring_backups="$stack/backups-keyring" # not in $backups: whoever has database and key ring has the engine keys
 recognition_data="$data/recognition"
 keyring="$data/recognition-keys" # RecognitionService refuses a key ring in or below its database's folder
+parties="$data/parties" # with accounts on, the inventory of each household (InventoryService's Parties:Folder)
 pictures="$data/checkme-pictures" # Checkme.API keeps the pictures of items beside checkme.db, under its name
 rid="linux-x64"
 services=(checkme-api recognition inventory gateway) # start order; stopped in reverse
@@ -72,6 +76,10 @@ load_config() {
   CHECKME_MAX_CHANGES="${CHECKME_MAX_CHANGES:-1000}"
   CHECKME_MAX_PICTURE_BYTES="${CHECKME_MAX_PICTURE_BYTES:-52428800}"
   BACKUP_KEEP="${BACKUP_KEEP:-14}"
+  CHECKME_ACCOUNTS="${CHECKME_ACCOUNTS:-off}"
+  [[ "$CHECKME_ACCOUNTS" == off || "$CHECKME_ACCOUNTS" == test ]] || die "CHECKME_ACCOUNTS must be off or test, not $CHECKME_ACCOUNTS"
+  CHECKME_PUBLIC_ORIGIN="${CHECKME_PUBLIC_ORIGIN:-http://$(hostname_for_urls):$STACK_PORT}"
+  INVENTORY_POLL_INTERVAL="${INVENTORY_POLL_INTERVAL:-00:00:10}"
   CHECKME_BRAND="${CHECKME_BRAND:-domako}"
   CHECKME_API_DIR="${CHECKME_API_DIR:-$repo}"
   CHECKME_API_REF="${CHECKME_API_REF:-HEAD}"
@@ -118,7 +126,12 @@ finally:
 EOF
 }
 
-http_code() { curl -s -o /dev/null -m 5 -w '%{http_code}' "$1" 2>/dev/null || true; }
+http_code() { curl -s -o /dev/null -m 5 -w '%{http_code}' "$@" 2>/dev/null || true; }
+
+has_accounts() { # origin; does the gateway there have accounts with test sign-in? Without accounts the answer is the app's page.
+  curl -sf -m 5 "$1/accounts/v1/providers" 2>/dev/null \
+    | python3 -c 'import json,sys; sys.exit([p["name"] for p in json.load(sys.stdin)] != ["test"])' 2>/dev/null
+}
 
 wait_until() { # description url expected-code-regex service
   local code
@@ -242,6 +255,20 @@ launch() { # service workdir command [args...]; environment comes from the calle
   die "$service did not start (log: $logs/$service.log)"
 }
 
+launch_gateway() { # service bind port origin [sign-in calls a minute]
+  (
+    export ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://$2:$3" Gateway__ClientRoot="$stack/app/client"
+    export ReverseProxy__Clusters__checkme__Destinations__local__Address="http://127.0.0.1:$CHECKME_PORT/"
+    export ReverseProxy__Clusters__inventory__Destinations__local__Address="http://127.0.0.1:$INVENTORY_PORT/"
+    if [[ "$CHECKME_ACCOUNTS" == test ]]; then
+      export Accounts__Enabled=true Accounts__TestSignIn=true Accounts__AllowInsecureHttp=true Accounts__PublicOrigin="$4"
+      export Accounts__InventoryApiKey="$INVENTORY_API_KEY" ConnectionStrings__Accounts="Data Source=$data/accounts.db"
+      [[ -z "${5:-}" ]] || export Accounts__RateLimit__PermitLimit="$5"
+    fi
+    launch "$1" "$stack/app/gateway" "$stack/app/gateway/Checkme.Gateway"
+  )
+}
+
 cmd_start() {
   load_config
   if running_any; then
@@ -287,39 +314,44 @@ cmd_start() {
   fi
   cp "$config/recognition.json" "$app/recognition/appsettings.Production.json"
   say "start recognition on 127.0.0.1:$RECOGNITION_PORT"
-  # --urls and not ASPNETCORE_URLS: the "Urls" of a settings file would win over the variable.
-  ASPNETCORE_ENVIRONMENT=Production \
-  ConnectionStrings__Recognition="Data Source=$recognition_data/recognition.db" \
-  KeyRing__Folder="$keyring" \
-  Access__ServiceKeys__inventory="$RECOGNITION_SERVICE_KEY" \
-  Access__AdminKey="$RECOGNITION_ADMIN_KEY" \
+  (
+    export ASPNETCORE_ENVIRONMENT=Production ConnectionStrings__Recognition="Data Source=$recognition_data/recognition.db"
+    export KeyRing__Folder="$keyring" Access__ServiceKeys__inventory="$RECOGNITION_SERVICE_KEY" Access__AdminKey="$RECOGNITION_ADMIN_KEY"
+    # Each household has settings and keys of its own there, which InventoryService manages for its owners.
+    [[ "$CHECKME_ACCOUNTS" == off ]] || export Access__PartyManagers__0=inventory
+    # --urls and not ASPNETCORE_URLS: the "Urls" of a settings file would win over the variable.
     launch recognition "$app/recognition" "$app/recognition/RecognitionService" --urls "http://127.0.0.1:$RECOGNITION_PORT"
+  )
   wait_until recognition "http://127.0.0.1:$RECOGNITION_PORT/health" 200 recognition
 
   say "start inventory on 127.0.0.1:$INVENTORY_PORT"
-  ASPNETCORE_ENVIRONMENT=Production \
-  ASPNETCORE_URLS="http://127.0.0.1:$INVENTORY_PORT" \
-  Branding__ProductName="${INVENTORY_PRODUCT_NAME:-$product_name}" \
-  ConnectionStrings__Inventory="Data Source=$data/inventory.db" \
-  Access__ApiKey="$INVENTORY_API_KEY" \
-  Recognition__ServiceUrl="http://127.0.0.1:$RECOGNITION_PORT" \
-  Recognition__ServiceKey="$RECOGNITION_SERVICE_KEY" \
+  (
+    export ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://127.0.0.1:$INVENTORY_PORT"
+    export Branding__ProductName="${INVENTORY_PRODUCT_NAME:-$product_name}" Access__ApiKey="$INVENTORY_API_KEY"
+    export Recognition__ServiceUrl="http://127.0.0.1:$RECOGNITION_PORT" Recognition__ServiceKey="$RECOGNITION_SERVICE_KEY"
+    if [[ "$CHECKME_ACCOUNTS" == test ]]; then
+      # A database per household; inventory.db is not touched and is there again with accounts off.
+      export Parties__Folder="$parties" Checkme__BaseUrl="http://127.0.0.1:$CHECKME_PORT/" Intake__PollInterval="$INVENTORY_POLL_INTERVAL"
+    else
+      export ConnectionStrings__Inventory="Data Source=$data/inventory.db"
+    fi
     launch inventory "$app/inventory" "$app/inventory/InventoryService"
+  )
   # No health endpoint yet: any answer (401 without the key) means it is up.
   wait_until inventory "http://127.0.0.1:$INVENTORY_PORT/api/Items" '[1-5][0-9][0-9]' inventory
 
-  say "start gateway on $STACK_BIND:$STACK_PORT"
-  ASPNETCORE_ENVIRONMENT=Production \
-  ASPNETCORE_URLS="http://$STACK_BIND:$STACK_PORT" \
-  Gateway__ClientRoot="$app/client" \
-  ReverseProxy__Clusters__checkme__Destinations__local__Address="http://127.0.0.1:$CHECKME_PORT/" \
-  ReverseProxy__Clusters__inventory__Destinations__local__Address="http://127.0.0.1:$INVENTORY_PORT/" \
-    launch gateway "$app/gateway" "$app/gateway/Checkme.Gateway"
+  say "start gateway on $STACK_BIND:$STACK_PORT, accounts: $CHECKME_ACCOUNTS"
+  launch_gateway gateway "$STACK_BIND" "$STACK_PORT" "$CHECKME_PUBLIC_ORIGIN"
   local local_url="http://127.0.0.1:$STACK_PORT"
   wait_until gateway "$local_url/gateway/health" 200 gateway
   wait_until gateway "$local_url/health" 200 gateway
 
-  say "up: http://$(hostname_for_urls):$STACK_PORT (client, /api/v2, /inventory)"
+  if [[ "$CHECKME_ACCOUNTS" == test ]]; then
+    has_accounts "$local_url" || die "the build in $app has no accounts: run scripts/stack.sh up"
+    say "up: $CHECKME_PUBLIC_ORIGIN (client, /api/v2, /accounts; anyone who can open it can sign in under any name)"
+  else
+    say "up: http://$(hostname_for_urls):$STACK_PORT (client, /api/v2, /inventory)"
+  fi
 }
 
 hostname_for_urls() {
@@ -367,7 +399,13 @@ cmd_status() {
   local url="http://127.0.0.1:$STACK_PORT"
   echo "gateway $url/gateway/health: $(http_code "$url/gateway/health")"
   echo "checkme $url/health: $(http_code "$url/health")"
-  echo "inventory $url/inventory/api/Items (no key, expect 401): $(http_code "$url/inventory/api/Items")"
+  if has_accounts "$url"; then
+    echo "accounts: on, test sign-in; the app works at one address only ($CHECKME_PUBLIC_ORIGIN unless stack.env was changed since the start)"
+    echo "inventory http://127.0.0.1:$INVENTORY_PORT/api/Items (this machine only, no key, expect 401): $(http_code "http://127.0.0.1:$INVENTORY_PORT/api/Items")"
+  else
+    echo "accounts: off"
+    echo "inventory $url/inventory/api/Items (no key, expect 401): $(http_code "$url/inventory/api/Items")"
+  fi
   echo "recognition http://127.0.0.1:$RECOGNITION_PORT/health (this machine only): $(http_code "http://127.0.0.1:$RECOGNITION_PORT/health")"
   echo "photo recognition: $(recognition_status)"
   echo "origin: http://$(hostname_for_urls):$STACK_PORT  data: $data  logs: $logs"
@@ -380,7 +418,8 @@ cmd_status() {
 
 # ---- backup / restore ----
 
-databases=(checkme inventory recognition)
+# accounts after checkme and inventory, and before the households' inventories, which are copied by what it says.
+databases=(checkme inventory recognition accounts)
 
 db_path() { # database -> its live file
   if [[ "$1" == recognition ]]; then echo "$recognition_data/recognition.db"; else echo "$data/$1.db"; fi
@@ -400,12 +439,19 @@ check_keyring() { # file; is it a readable archive of nothing but the key ring f
 
 cmd_backup() {
   load_config
-  local dest db live name found=0
+  local dest db live name found=0 failed=0
   name="$(date -u +%Y%m%dT%H%M%SZ)"
+  while [[ -e "$backups/$name" ]]; do # made in this very second
+    sleep 1
+    name="$(date -u +%Y%m%dT%H%M%SZ)"
+  done
   dest="$backups/$name"
   for db in "${databases[@]}"; do
     live="$(db_path "$db")"
-    [[ -f "$live" ]] || { echo "stack: no $live yet; skipped" >&2; continue; }
+    if [[ ! -f "$live" ]]; then
+      [[ "$db" == accounts && "$CHECKME_ACCOUNTS" == off ]] || echo "stack: no $live yet; skipped" >&2
+      continue
+    fi
     python3 "$repo/scripts/sqlite-backup.py" backup "$live" "$dest/$db.db"
     found=1
   done
@@ -415,12 +461,17 @@ cmd_backup() {
     # After the database, so that every picture in the copy was there; one deleted in between is reported.
     python3 "$repo/scripts/sqlite-backup.py" pictures "$dest/checkme.db" "$pictures" "$dest/$(basename "$pictures")"
   fi
+  if [[ -f "$dest/accounts.db" ]]; then
+    python3 "$repo/scripts/sqlite-backup.py" parties "$dest/accounts.db" "$parties" "$dest/$(basename "$parties")" || failed=1
+  fi
   say "backup in $dest"
   if [[ -f "$dest/recognition.db" ]]; then
     # After the database, so that it has the key of every engine key in the copy.
     backup_keyring "$name"
     say "key ring of recognition.db in $keyring_backups/$name.tar; copy it elsewhere than $dest"
   fi
+  # Old backups stay: they may have the last good copy.
+  [[ $failed == 0 ]] || die "$dest is not complete: the inventory of a household could not be copied"
   # Keep the newest BACKUP_KEEP folders.
   local old
   while IFS= read -r old; do
@@ -431,18 +482,35 @@ cmd_backup() {
 
 cmd_restore() {
   load_config
-  local from="${1:-}" from_pictures db live f was_running=0 aside keys="" restore=()
+  local from="${1:-}" from_pictures from_parties db live f was_running=0 aside keys="" restore=()
   [[ -n "$from" && -d "$from" ]] || die "usage: scripts/stack.sh restore <backup folder, e.g. $backups/20261214T120000Z>"
   from="$(cd "$from" && pwd)"
+  from_parties="$from/$(basename "$parties")"
   for db in "${databases[@]}"; do
     if [[ ! -f "$from/$db.db" && "$db" == recognition ]]; then
       echo "stack: $from has no recognition.db (a backup from before CM-086); the settings of photo recognition stay as they are" >&2
+      continue
+    fi
+    if [[ ! -f "$from/$db.db" && "$db" == accounts ]]; then
+      [[ ! -f "$(db_path accounts)" ]] \
+        || echo "stack: $from has no accounts.db (accounts were never on then); accounts, households and their inventories stay as they are" >&2
+      continue
+    fi
+    if [[ ! -f "$from/$db.db" && "$db" == inventory && -f "$from/accounts.db" ]]; then
+      echo "stack: $from has no inventory.db (accounts were on from the start)" >&2
       continue
     fi
     [[ -f "$from/$db.db" ]] || die "$from/$db.db is missing"
     python3 "$repo/scripts/sqlite-backup.py" check "$from/$db.db" || die "$from/$db.db failed its check; nothing changed"
     restore+=("$db")
   done
+  if [[ -f "$from/accounts.db" ]]; then
+    [[ -d "$from_parties" ]] || die "$from has accounts.db but no $(basename "$parties")/, the inventories of the households; nothing changed"
+    for f in "$from_parties"/*.db; do
+      [[ -e "$f" ]] || continue
+      python3 "$repo/scripts/sqlite-backup.py" check "$f" || die "$f failed its check; nothing changed"
+    done
+  fi
   if [[ -f "$from/recognition.db" ]]; then
     keys="$keyring_backups/$(basename "$from").tar"
     if [[ -f "$keys" ]]; then
@@ -462,6 +530,10 @@ cmd_restore() {
   rm -rf -- "$pictures.restoring"
   python3 "$repo/scripts/sqlite-backup.py" pictures "$from/checkme.db" "$from_pictures" "$pictures.restoring" \
     || die "the pictures could not be copied; nothing changed"
+  if [[ -f "$from/accounts.db" ]]; then
+    rm -rf -- "$parties.restoring"
+    (umask 077 && cp -r -- "$from_parties" "$parties.restoring") || die "the households' inventories could not be copied; nothing changed"
+  fi
   if running_any; then
     was_running=1
     cmd_stop
@@ -479,6 +551,11 @@ cmd_restore() {
     chmod 600 "$live.restoring"
     mv -- "$live.restoring" "$live"
   done
+  if [[ -f "$from/accounts.db" ]]; then
+    # The whole folder: a household that is not in the restored accounts.db must not keep a file here.
+    [[ ! -e "$parties" ]] || mv -- "$parties" "$aside/"
+    mv -- "$parties.restoring" "$parties"
+  fi
   [[ ! -e "$pictures" ]] || mv -- "$pictures" "$aside/"
   mv -- "$pictures.restoring" "$pictures"
   if [[ -n "$keys" ]]; then
@@ -492,15 +569,67 @@ cmd_restore() {
   fi
 }
 
+# ---- first household ----
+
+cmd_first_household() {
+  load_config
+  local owner="${1:-}" name="${2:-}" list="${3:-}" url="http://127.0.0.1:$STACK_PORT" party state aside
+  local tool=(python3 "$repo/scripts/first-household.py")
+  [[ -n "${owner// /}" && -n "${name// /}" ]] || die "usage: scripts/stack.sh first-household <name to sign in with> <household> [list ID or share link]"
+  [[ "$CHECKME_ACCOUNTS" == test ]] || die "accounts are off: set CHECKME_ACCOUNTS=test in $config/stack.env first"
+  [[ -f "$data/inventory.db" ]] || die "there is no $data/inventory.db to give to a household"
+
+  cmd_backup
+  if ! has_accounts "$url"; then
+    cmd_stop
+    cmd_start
+  fi
+
+  party="$("${tool[@]}" household "$url" "$CHECKME_PUBLIC_ORIGIN" "$parties" "$owner" "$name")"
+  state="$("${tool[@]}" state "$data/inventory.db" "$parties" "$party")"
+  if [[ "$state" == given ]]; then
+    say "the household has the inventory already"
+  else
+    cmd_stop
+    # Looks again whether the household is still without an inventory, now that nobody can write.
+    if ! "${tool[@]}" copy "$data/inventory.db" "$parties" "$party"; then
+      cmd_start
+      die "nothing was given to the household"
+    fi
+    cmd_start
+    if ! "${tool[@]}" verify "$url" "$CHECKME_PUBLIC_ORIGIN" "$data/inventory.db" "$parties" "$party" "$owner"; then
+      cmd_stop
+      aside="$data/failed-household-$(date -u +%Y%m%dT%H%M%SZ)"
+      mkdir -m 700 "$aside"
+      mv -- "$parties/$party.db"* "$aside/"
+      cmd_start
+      die "the household's copy was not right and was moved to $aside; $data/inventory.db is as it was"
+    fi
+    say "the household has the inventory; $data/inventory.db was only read and stays"
+  fi
+  if [[ -n "$list" ]]; then
+    "${tool[@]}" list "$url" "$CHECKME_PUBLIC_ORIGIN" "http://127.0.0.1:$CHECKME_PORT" "$party" "$owner" "$list"
+  fi
+}
+
 # ---- smoke ----
 
-check_routes() { # origin
+check_routes() { # origin; how the inventory is reached differs with accounts
+  local party="00000000-0000-4000-8000-000000000000" path code
   [[ "$(http_code "$1/gateway/health")" == 200 ]] || die "$1/gateway/health does not answer 200"
   [[ "$(http_code "$1/health")" == 200 ]] || die "$1/health (Checkme.API) does not answer 200"
-  [[ "$(http_code "$1/inventory/api/Items")" == 401 ]] || die "$1/inventory/api/Items without a key is not 401"
-  local code
-  code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "X-Api-Key: $INVENTORY_API_KEY" "$1/inventory/api/Items")"
-  [[ "$code" == 200 ]] || die "$1/inventory/api/Items with the key answered $code"
+  if [[ "$CHECKME_ACCOUNTS" == test ]]; then
+    has_accounts "$1" || die "$1 has no accounts, but CHECKME_ACCOUNTS=test: run scripts/stack.sh restart"
+    code="$(http_code -H @<(printf 'X-Api-Key: %s\n' "$INVENTORY_API_KEY") "$1/inventory/api/Items")"
+    [[ "$code" == 404 ]] || die "$1/inventory/api/Items must be closed with accounts on, but answered $code"
+    path="$1/parties/$party/inventory/api/Items"
+    [[ "$(http_code "$path")" == 401 ]] || die "$path without a session is not 401"
+  else
+    ! has_accounts "$1" || die "$1 has accounts, but CHECKME_ACCOUNTS=off: run scripts/stack.sh restart"
+    [[ "$(http_code "$1/inventory/api/Items")" == 401 ]] || die "$1/inventory/api/Items without a key is not 401"
+    code="$(http_code -H @<(printf 'X-Api-Key: %s\n' "$INVENTORY_API_KEY") "$1/inventory/api/Items")"
+    [[ "$code" == 200 ]] || die "$1/inventory/api/Items with the key answered $code"
+  fi
   echo "health and inventory routes on $1: OK"
 }
 
@@ -508,34 +637,61 @@ check_recognition() { # origin; the app is told what RecognitionService says, an
   local status told host
   status="$(recognition_status | python3 -c 'import json,sys; print(json.load(sys.stdin)["ready"])' 2>/dev/null)" \
     || die "RecognitionService does not answer on 127.0.0.1:$RECOGNITION_PORT"
-  told="$(curl -sf -m 5 -H @<(printf 'X-Api-Key: %s\n' "$INVENTORY_API_KEY") "$1/inventory/api/capabilities" \
-    | python3 -c 'import json,sys; print(json.load(sys.stdin)["recognition"])' 2>/dev/null)" || die "$1/inventory/api/capabilities does not answer"
-  [[ "$told" == "$status" ]] || die "capabilities.recognition is $told, but RecognitionService's ready is $status"
+  if [[ "$CHECKME_ACCOUNTS" == off ]]; then
+    told="$(curl -sf -m 5 -H @<(printf 'X-Api-Key: %s\n' "$INVENTORY_API_KEY") "$1/inventory/api/capabilities" \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin)["recognition"])' 2>/dev/null)" || die "$1/inventory/api/capabilities does not answer"
+    [[ "$told" == "$status" ]] || die "capabilities.recognition is $told, but RecognitionService's ready is $status"
+    told="capabilities.recognition: $told"
+  fi
   host="$(hostname_for_urls)"
   [[ "$(http_code "http://$host:$RECOGNITION_PORT/health")" == 000 ]] \
     || die "port $RECOGNITION_PORT answers on $host; RecognitionService must listen on 127.0.0.1 only"
-  echo "photo recognition: OK (capabilities.recognition: $told)"
+  echo "photo recognition: OK (${told:-each household has its own answer})"
+}
+
+stop_smoke_gateway() {
+  local pid
+  pid="$(pid_of smoke-gateway)" || return 0
+  kill -TERM "$pid" 2>/dev/null || true
+  rm -f "$run/smoke-gateway.pid"
 }
 
 cmd_smoke() {
   load_config
   # The browser runs on this node and uses loopback: the camera and the service worker, which the tests need,
   # work on plain HTTP only there. The network origin gets the route checks.
-  local base="${1:-http://127.0.0.1:$STACK_PORT}" client brand
+  local base="${1:-http://127.0.0.1:$STACK_PORT}" client brand port tests
   client="$(cd "$CHECKME_CLIENT_DIR" && pwd)"
   [[ -d "$client/node_modules/@playwright/test" ]] || die "$client has no node_modules: run npm ci there first"
 
   # The tests expect the name and features of the brand that was built, whatever stack.env says by now.
   brand="$(build_info brand)"
   brand="${brand:-default}" # a build from before CM-075
-  say "smoke against $base, brand $brand"
+  say "smoke against $base, brand $brand, accounts $CHECKME_ACCOUNTS"
   [[ -n "${1:-}" ]] || check_routes "http://$(hostname_for_urls):$STACK_PORT"
   check_routes "$base"
   check_recognition "$base"
 
-  # The test is read from the Check-me checkout (its working tree) and run with its installed Playwright.
-  BRAND="$brand" CHECKME_E2E_BASE_URL="$base" CHECKME_E2E_OUTPUT_DIR="$stack/smoke-results" \
-    node "$client/node_modules/@playwright/test/cli.js" test --config "$client/playwright.config.ts"
+  # The test is read from the Check-me checkout (its working tree) and run with its installed Playwright. Those that
+  # sign in need accounts, and the others make lists without an account, which works only with accounts off.
+  if [[ "$CHECKME_ACCOUNTS" == test ]]; then
+    mapfile -t tests < <(grep -l accountPages "$client"/e2e/*.e2e.ts)
+    if [[ -z "${1:-}" && "$CHECKME_PUBLIC_ORIGIN" != "$base" ]]; then
+      # The gateway takes changes from its one origin only: a second one for loopback, on the same data and services.
+      port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+      base="http://127.0.0.1:$port"
+      trap stop_smoke_gateway EXIT
+      launch_gateway smoke-gateway 127.0.0.1 "$port" "$base" 100000
+      wait_until smoke-gateway "$base/health" 200 smoke-gateway
+      say "a second gateway for the browser on $base, until the tests are done"
+    fi
+  else
+    mapfile -t tests < <(grep -L accountPages "$client"/e2e/*.e2e.ts)
+  fi
+  [[ ${#tests[@]} -gt 0 ]] || die "$client/e2e has no tests for accounts=$CHECKME_ACCOUNTS"
+  BRAND="$brand" CHECKME_E2E_BASE_URL="$base" CHECKME_E2E_ACCOUNTS_URL="$base" CHECKME_E2E_INVENTORY=1 \
+    CHECKME_E2E_OUTPUT_DIR="$stack/smoke-results" \
+    node "$client/node_modules/@playwright/test/cli.js" test --config "$client/playwright.config.ts" "${tests[@]}"
   say "smoke: OK"
 }
 
@@ -549,5 +705,6 @@ case "${1:-}" in
   backup) cmd_backup ;;
   restore) shift; cmd_restore "$@" ;;
   smoke) shift; cmd_smoke "$@" ;;
-  *) sed -n '2,18p' "$0" >&2; exit 2 ;;
+  first-household) shift; cmd_first_household "$@" ;;
+  *) sed -n '2,21p' "$0" >&2; exit 2 ;;
 esac

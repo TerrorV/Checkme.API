@@ -7,6 +7,10 @@
   sqlite-backup.py pictures DATABASE FOLDER DEST
                                         copies from FOLDER into the new folder DEST the pictures that
                                         DATABASE, a copy of checkme.db, knows of (CM-103)
+  sqlite-backup.py parties DATABASE FOLDER DEST
+                                        copies, like backup, from FOLDER into the new folder DEST the
+                                        inventories of the households that DATABASE, a copy of accounts.db,
+                                        knows of (CM-096)
 
 The backup API copies the committed state including pages still in SOURCE's -wal file, so the
 copy is one self-contained file (no -wal/-shm). It keeps SOURCE's journal mode (WAL for both
@@ -16,6 +20,8 @@ import os
 import shutil
 import sqlite3
 import sys
+
+GIVEN = "given-inventory.json"  # first-household.py's note, which belongs to the folder it is in
 
 
 def connect_existing(path: str) -> sqlite3.Connection:
@@ -87,6 +93,36 @@ def pictures(database: str, folder: str, dest: str) -> None:
               file=sys.stderr)
 
 
+def parties(database: str, folder: str, dest: str) -> bool:
+    db = connect_existing(database)
+    try:
+        ids = [row[0].lower() for row in db.execute("SELECT id FROM parties ORDER BY id")]
+    finally:
+        db.close()
+    os.makedirs(dest, mode=0o700)  # fails when it exists
+    # Only households that are in the copy of accounts.db: the file of a deleted one must not come back.
+    copied = unused = failed = 0
+    for party in ids:
+        source, copy = (os.path.join(place, party + ".db") for place in (folder, dest))
+        if not os.path.isfile(source):
+            unused += 1
+            continue
+        try:
+            backup(source, copy)
+            copied += 1
+        except (SystemExit, sqlite3.Error) as error:
+            # One that is damaged must not keep the others from being copied.
+            print(f"sqlite-backup: {source} was not copied: {error}", file=sys.stderr)
+            failed += 1
+            if os.path.exists(copy + ".partial"):
+                os.remove(copy + ".partial")
+    given = os.path.join(folder, GIVEN)
+    if os.path.isfile(given):
+        shutil.copy(given, dest)
+    print(f"{dest}: households={len(ids)} inventories={copied} without_inventory={unused} failed={failed}")
+    return failed == 0
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 4 and argv[1] == "backup":
         backup(argv[2], argv[3])
@@ -96,6 +132,8 @@ def main(argv: list[str]) -> int:
     if len(argv) == 5 and argv[1] == "pictures":
         pictures(argv[2], argv[3], argv[4])
         return 0
+    if len(argv) == 5 and argv[1] == "parties":
+        return 0 if parties(argv[2], argv[3], argv[4]) else 1
     print(__doc__, file=sys.stderr)
     return 2
 

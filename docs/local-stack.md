@@ -21,6 +21,8 @@ browser / Playwright container
 - The client is built with an empty `VITE_API_BASE`, so it calls its own origin; the build fails if it still
   mentions the production host. In the client's inventory settings (CM-040) the InventoryService URL is
   `http://openclaw-engineering:8480/inventory` and the key is `INVENTORY_API_KEY` from `config/secrets.env`.
+- That is the stack without accounts, the default. With them, `/accounts/v1/**` signs people in, `/inventory/**` is closed
+  and a household's inventory is at `/parties/<household>/inventory/**` (see Accounts).
 - RecognitionService listens on loopback and the gateway has no route to it. The app reaches it through
   `/inventory/api/recognition...` (see Photo recognition).
 - Checkme.API runs with `ForwardedHeaders:Enabled=true`: it takes the client IP from the gateway's
@@ -43,9 +45,10 @@ All from the Checkme.API checkout; nothing needs root or system packages (.NET S
 | `scripts/stack.sh stop` | Stops gateway, InventoryService, RecognitionService, Checkme.API (TERM, KILL after 15 s). A clean stop checkpoints the SQLite `-wal` files. |
 | `scripts/stack.sh restart` / `up` | Stop + start / build + stop + start. |
 | `scripts/stack.sh status` | Processes, health, whether photo recognition is ready (`no_key`: no API key entered yet), build info. Exit 3 when a process is down. |
-| `scripts/stack.sh backup` | Online copy of the three databases and of the pictures into `backups/<UTC time>/`, and of the key ring into `backups-keyring/<UTC time>.tar` (see Backup). |
+| `scripts/stack.sh backup` | Online copy of the databases, of the pictures and of the households' inventories into `backups/<UTC time>/`, and of the key ring into `backups-keyring/<UTC time>.tar` (see Backup). |
 | `scripts/stack.sh restore DIR` | Restore from a backup folder (see Restore). |
-| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network; then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses the second. The tests come from the Check-me checkout's working tree. The lists they make stay in the database. Needs `npm ci` done in the Check-me checkout. |
+| `scripts/stack.sh first-household OWNER NAME [LIST]` | With accounts on: gives the inventory from before accounts, and a list, to a household (see Accounts). |
+| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network; then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses the second. The tests come from the Check-me checkout's working tree. With accounts off the tests that sign in are left out; with accounts on only those run, through a second gateway on a free loopback port on the same data, because the stack's own gateway takes changes from its one address only. The lists, accounts and households they make stay in the databases. Needs `npm ci` done in the Check-me checkout. |
 
 The processes do not restart by themselves and do not survive a container restart: run `scripts/stack.sh start`
 again.
@@ -64,10 +67,13 @@ again.
 | `app/BUILD_INFO` | Build time, the commit of each repo, the brand (`brand`) and its product name (`product_name`). |
 | `app.next/`, `app.prev/` | Build waiting for the next start; the build before the current one. |
 | `data/checkme.db`, `data/inventory.db` (+ `-wal`, `-shm`) | The databases (WAL mode). Folder mode 700. |
+| `data/accounts.db` (+ `-wal`, `-shm`) | With accounts on: accounts, sessions, households and which lists and stores are theirs. |
+| `data/parties/<household ID>.db` | With accounts on: the inventory of each household. Folder mode 700, files 600. `given-inventory.json` there says which household got `inventory.db`. |
 | `data/checkme-pictures/` | The pictures of list items, one file each, made with the first one. The file names say nothing; `checkme.db` knows which is which. |
 | `data/recognition/recognition.db` | RecognitionService's settings and usage, and the engine keys, encrypted. Folder mode 700. |
 | `data/recognition-keys/` | The key ring that decrypts them. Folder mode 700. Beside the database's folder, because the service refuses a key ring in or below it. |
-| `backups/<yyyymmddThhmmssZ>/{checkme,inventory,recognition}.db` | Backups, newest `BACKUP_KEEP` (14) kept. |
+| `backups/<yyyymmddThhmmssZ>/{checkme,inventory,recognition,accounts}.db` | Backups, newest `BACKUP_KEEP` (14) kept. |
+| `backups/<yyyymmddThhmmssZ>/parties/` | The inventories of the households `accounts.db` beside it knows of. |
 | `backups/<yyyymmddThhmmssZ>/checkme-pictures/` | The pictures `checkme.db` beside it knows of. |
 | `backups-keyring/<yyyymmddThhmmssZ>.tar` | The key ring that belongs to the backup of the same name; deleted with it. |
 | `logs/<service>.log` | stdout/stderr of each process (JSON lines for Checkme.API), truncated at each start. |
@@ -88,6 +94,14 @@ the environment wins over the file. The script passes settings to the apps as en
 | InventoryService | `ASPNETCORE_URLS=http://127.0.0.1:INVENTORY_PORT`, `Branding__ProductName` (`INVENTORY_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Inventory=Data Source=data/inventory.db`, `Access__ApiKey` from `secrets.env`, `Recognition__ServiceUrl=http://127.0.0.1:RECOGNITION_PORT`, `Recognition__ServiceKey` (`RECOGNITION_SERVICE_KEY`) |
 | RecognitionService | `--urls http://127.0.0.1:RECOGNITION_PORT`, `ConnectionStrings__Recognition=Data Source=data/recognition/recognition.db`, `KeyRing__Folder=data/recognition-keys`, `Access__ServiceKeys__inventory` (`RECOGNITION_SERVICE_KEY`), `Access__AdminKey` (`RECOGNITION_ADMIN_KEY`); `config/recognition.json` is copied to its `appsettings.Production.json` at each start |
 | Checkme.Gateway | `ASPNETCORE_URLS=http://STACK_BIND:STACK_PORT`, `Gateway__ClientRoot=app/client`, `ReverseProxy__Clusters__checkme__Destinations__local__Address`, `ReverseProxy__Clusters__inventory__Destinations__local__Address` (routes in `Checkme.Gateway/appsettings.json`) |
+
+With `CHECKME_ACCOUNTS=test` these differ:
+
+| App | Settings |
+| --- | --- |
+| InventoryService | `Parties__Folder=data/parties` instead of `ConnectionStrings__Inventory`, `Checkme__BaseUrl=http://127.0.0.1:CHECKME_PORT/`, `Intake__PollInterval` (`INVENTORY_POLL_INTERVAL`, 10 s) |
+| RecognitionService | also `Access__PartyManagers__0=inventory` |
+| Checkme.Gateway | also `Accounts__Enabled`, `Accounts__TestSignIn` and `Accounts__AllowInsecureHttp` `=true`, `Accounts__PublicOrigin` (`CHECKME_PUBLIC_ORIGIN`), `Accounts__InventoryApiKey` (`INVENTORY_API_KEY`), `ConnectionStrings__Accounts=Data Source=data/accounts.db` |
 
 All run with `ASPNETCORE_ENVIRONMENT=Production`. No CORS origin is configured: client and APIs share the origin.
 
@@ -112,6 +126,51 @@ client is then the plain Check-me app and both services are called `Check-me`; f
 set `CHECKME_PRODUCT_NAME=Checkme` and `INVENTORY_PRODUCT_NAME=Inventory`. To return, set `CHECKME_BRAND=domako` and
 run `up` again. The brand changes no data: the databases, the lists' links and what browsers keep are the same in
 every brand. A browser may show the old tab icon for a while, because it caches `favicon.ico` by itself.
+
+## Accounts
+
+Accounts and households ([accounts-v1.md](accounts-v1.md)) are off until `config/stack.env` says so. A `stack.env` from
+before CM-096 has no line for it; add it:
+
+```
+CHECKME_ACCOUNTS=test
+```
+
+Then run `scripts/stack.sh up`, or `restart` when the build is from CM-100 or later. `off` or no line means off.
+
+- **Test sign-in lets anyone in under any name**, also under yours: whoever can open the address can read and change every
+  household. It is for this test stack on a trusted network only. Real providers come with CM-106.
+- **The app works at one address only**, `CHECKME_PUBLIC_ORIGIN`, by default `http://openclaw-engineering:STACK_PORT`.
+  At any other, `http://127.0.0.1:8480` too, signing in and changes are refused (`403`, `bad_origin`).
+- The address and key of the inventory are gone from the app: members reach their household's inventory by being signed in.
+- Whether the ticked items of a list go to the inventory is a switch on that list, under "Lists and stores".
+- Photo recognition is set up per household, by its owner in the app. The key entered for the stack before is not used for
+  households, so the photo button is gone until an owner enters one. The admin key is not needed for that.
+
+**Give today's inventory and a list to a first household**, once accounts are on in `stack.env`:
+
+```
+scripts/stack.sh first-household "Ana" "Our home" "http://openclaw-engineering:8480/#/l/<list ID>"
+```
+
+The first argument is the name to sign in with, the second the household, the third (optional) a list, as its link or ID. The
+command
+
+1. makes a backup, and starts the stack with accounts if it does not run that way;
+2. signs in under that name and makes the household, unless that person already owns one of that name;
+3. stops the stack, copies `data/inventory.db` to the household and starts it again;
+4. checks that every row arrived, that the movements add up to the same as before, and that the household is shown all
+   items. If not, the copy is moved to `data/failed-household-<time>/`;
+5. registers the list. As the app does with a list that others may have the link of, it stays open to anyone with the link; change
+   that under "Who can open it". It is called "Shopping list" and does not feed the inventory until a member switches that on.
+
+`data/inventory.db` is only read and stays as it is. Run again, the command changes nothing that is done already. It refuses,
+and changes no stock, when the household has an inventory of its own, when another household got this one, and when
+`inventory.db` was changed since, with accounts off. Other lists can be added in the app, on a device that knows them.
+
+**Back to no accounts:** set `CHECKME_ACCOUNTS=off` and run `restart`. The stack then has `data/inventory.db` again, as it was
+before accounts, without what households did since. All lists are open again to anyone who has their ID, those for members only too.
+Nothing of the accounts is deleted; with `test` it is all there again.
 
 ## Photo recognition
 
@@ -203,6 +262,9 @@ all pictures; mind the space (up to `CHECKME_MAX_PICTURE_BYTES`, 50 MB, per list
 
 Backups stay on the same disk as the data: copy `backups/` elsewhere if the node's disk itself must be survivable.
 
+Of the households' inventories those are copied that the copy of `accounts.db` knows of (`without_inventory`: households that
+never used it). When one cannot be copied the others still are; the command then fails and deletes no old backups.
+
 The key ring of photo recognition is not in `backups/<time>/` but in `backups-keyring/<time>.tar`, taken right after
 the databases. **Copy the two folders to different places:** whoever has both `recognition.db` and the key ring has
 the engine keys. Without the key ring only those keys are lost; enter them again. `config/` is not in any backup.
@@ -212,12 +274,13 @@ the engine keys. Without the key ring only those keys are lost; enter them again
 `scripts/stack.sh restore ~/checkme-stack/backups/<time>` does these steps; by hand they are the same:
 
 1. Check the backup files: `python3 scripts/sqlite-backup.py check <backup>/checkme.db` (and `inventory.db`,
-   `recognition.db`) must print `integrity=ok`, and `tar -tf ~/checkme-stack/backups-keyring/<time>.tar` must list
+   `recognition.db`, `accounts.db`, `parties/*.db`) must print `integrity=ok`, and `tar -tf ~/checkme-stack/backups-keyring/<time>.tar` must list
    only `recognition-keys/`. If not, stop: nothing has changed yet.
 2. `scripts/stack.sh stop` (if running).
 3. Move the current `data/checkme.db`, `data/inventory.db`, `data/recognition/recognition.db` **and their
    `-wal`/`-shm` files** to `data/pre-restore-<time>/`. A stale `-wal` next to a restored file would be replayed into
-   it. Move `data/checkme-pictures/` and `data/recognition-keys/` there too.
+   it. Move `data/checkme-pictures/` and `data/recognition-keys/` there too. When the backup has an `accounts.db`, also
+   `data/accounts.db` with its two files and the whole folder `data/parties/`; the two always go together.
 4. Copy the backup files to their places (via a temporary name, then rename), mode 600, and unpack the key ring:
    `tar -C ~/checkme-stack/data -xf <key ring file>`. Copy the pictures with
    `python3 scripts/sqlite-backup.py pictures <backup>/checkme.db <backup>/checkme-pictures ~/checkme-stack/data/checkme-pictures`.
@@ -227,7 +290,9 @@ The script finds the key ring by the name of the backup folder. For a backup bro
 ring in `backups-keyring/<name of the folder>.tar` first. Without that file the present key ring stays; if photo
 recognition then says `no_key`, enter the engine keys again. A backup from before CM-086 has no `recognition.db`: the
 settings, usage and keys of photo recognition then stay as they are. From a backup without `checkme-pictures/` the
-restored list database gets those of its pictures that are still in `data/checkme-pictures/`.
+restored list database gets those of its pictures that are still in `data/checkme-pictures/`. A backup from before accounts
+has no `accounts.db`: accounts, households and their inventories then stay as they are. One from after brings them all back as they
+were, so households deleted, members removed and sessions ended since then are there again.
 
 Delete `data/pre-restore-*` once the restored state is confirmed; it holds a database with its key ring. To restore
 only one database by hand, do steps 2-5 for that file only (`recognition.db` always with its key ring).
@@ -285,3 +350,22 @@ In a stack of its own as above, built from the working tree of CM-103.
 4. `scripts/stack.sh restore`: the item has its first picture again, byte for byte; the second is a `404`, its file is in
    `data/pre-restore-<time>/checkme-pictures/`.
 5. Restored again with `checkme-pictures/` taken out of the backup: the picture came from `data/checkme-pictures/`.
+
+## Drill with accounts (2026-12-27, on the node)
+
+In a stack of its own as above, built from the working tree of CM-096, with a `stack.env` from before CM-086. Check-me `b75059b`,
+InventoryService `5661a5c`, RecognitionService `a90e6f6`.
+
+1. Accounts off: three items with eight movements (sum 19.75) and a list with two items.
+2. `CHECKME_ACCOUNTS=test`, then `first-household Ana "Our home" <link>` while the stack still ran without: backup, `movements
+   before: 8, sum 19.75; after: 8, sum 19.75`, all three items shown, list registered. Again: nothing changed. For another
+   household or person: refused.
+3. Accounts off again: the old inventory was there. One movement more in it, accounts on: the command refused and the household
+   kept its stock.
+4. Backup, then a movement, a new name for the household and a second household with stock. After `restore` the stock and the
+   name were the old ones and the second household and its file were gone. After restoring the backup of step 2, which has no
+   `accounts.db`, the household was still there.
+5. The same command on a copy of the inventory database of the stack of 2026-12-23, with an older schema: the household's copy was
+   upgraded, `inventory.db` was not. With the check or the copy made to fail, `inventory.db` stayed as it was and a
+   second run succeeded.
+6. A damaged file of one household: the backup had the others, said so and failed.
