@@ -111,7 +111,7 @@ All texts in en, bg and es. Nothing of this shows when `/accounts/v1/providers` 
 
 ## E18 Offline checklist and pictures (M16) - Client track
 - [x] CM-101 (M) A list without a server (D24): with accounts on and nobody signed in, the app starts with a list that lives on the device only; everything works on it but sharing, which explains that it needs an account. No request is sent for it. AC: e2e with the server down from the first visit after install: create, edit, reload, all there; a test shows no request is made. Dep: CM-097.
-- [ ] CM-102 (S, critical) Copy to the account: after signing in, offer to copy the lists on the device into a chosen household, once; a copy that breaks off half-way finishes on the next try without doubles. AC: tests for a break after each step; items, amounts, barcodes and states equal before and after. Dep: CM-101, CM-099.
+- [r] CM-102 (S, critical) Copy to the account: after signing in, offer to copy the lists on the device into a chosen household, once; a copy that breaks off half-way finishes on the next try without doubles. AC: tests for a break after each step; items, amounts, barcodes and states equal before and after. Dep: CM-101, CM-099.
 - [ ] CM-104 (M) Picture of an item (D24): take or choose, shown small on the list and large on tap, replace, remove; made smaller on the device (longest side 1280 px) with place and camera data removed; works offline and on device-only lists. AC: component tests; a photo with GPS data leaves the device without it; e2e: a picture taken offline shows in a second browser after reconnecting. Dep: CM-103, CM-101.
 
 ## E19 Pictures (M16) - API track
