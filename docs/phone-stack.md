@@ -3,7 +3,7 @@
 A second place where the whole platform runs, beside the local stack on the Engineering node
 ([local-stack.md](local-stack.md)): the owner's Galaxy S10+ (SM-G975F, Android 16, 8 GB RAM) with Termux.
 Owner 2026-12-23: a cheap host for testing outside the node; agents may deploy to it. It is a test host:
-test data only, no backups, and it is not production (PLAN.md D9, CM-053 stay as they are).
+test data only, and it is not production (PLAN.md D9, CM-053 stay as they are).
 
 ```
 browser on the home network
@@ -25,11 +25,11 @@ From the Checkme.API checkout on the Engineering node:
 
 | Command | What it does |
 | --- | --- |
-| `scripts/phone-deploy.sh deploy` | Build, copy, restart on the phone, check over the network. About 3 minutes. |
+| `scripts/phone-deploy.sh deploy` | Build, copy, stop, back up, start on the phone, check over the network. About 3 minutes. When the backup fails nothing is started: run `start` for the new build without one. |
 | `scripts/phone-deploy.sh build` | Export each repo with `git archive` (default `HEAD`), publish the four .NET projects framework-dependent, build the client of `CHECKME_BRAND` (default `domako`), into `~/phone-build/app`. |
 | `scripts/phone-deploy.sh push` | `rsync` the build to the phone's `~/checkme-stack/app.next` and copy `deploy/phone/phone-stack.sh` there. |
 | `scripts/phone-deploy.sh start` / `stop` / `restart` / `status` | Run the phone's script over SSH. `start` takes `app.next` into use; the previous build stays in `app.prev`. |
-| `scripts/phone-deploy.sh check` | From the node: `/gateway/health` 200, `/health` 200, `/` 200, `/api/v1/anything` 404, `/inventory/api/Items` 401. Exit 1 when one differs. |
+| `scripts/phone-deploy.sh check` | From the node: `/gateway/health` 200, `/health` 200, `/` 200, `/api/v1/anything` 404, `/inventory/api/Items` 401 (404 with accounts on). Exit 1 when one differs. |
 
 The same variables as `scripts/stack.sh build` choose what is built: `CHECKME_API_REF`, `CHECKME_CLIENT_REF`,
 `INVENTORY_REF`, `RECOGNITION_REF`, the matching `*_DIR`, and `CHECKME_BRAND`. Uncommitted work is not deployed.
@@ -44,9 +44,22 @@ The local stack on the node is not touched: other folder (`~/phone-build`), no s
 - The OpenClaw Gateway has its own key on the phone. Nothing else is authorised.
 - The phone is on the owner's home Wi-Fi. "No route to host" means it is off, asleep or has another address:
   ask the owner; do not scan the network. A changed host key is a stop, not something to accept.
-- In the app's inventory settings the InventoryService URL is `http://192.168.50.98:8480/inventory`; the key is
+- With accounts off: in the app's inventory settings the InventoryService URL is `http://192.168.50.98:8480/inventory`; the key is
   `INVENTORY_API_KEY` in `~/checkme-stack/config/secrets.env` on the phone. The keys were generated on the
   phone; do not copy the node's `secrets.env` there or the phone's keys anywhere else.
+
+## Accounts
+
+On since 2026-12-28 (owner: "I want it deployed on 50.98"), by `~/checkme-stack/config/stack.env` on the phone:
+
+```
+CHECKME_ACCOUNTS=test
+CHECKME_PUBLIC_ORIGIN=http://192.168.50.98:8480
+```
+
+Test sign-in: whoever is on the home network can sign in under any name. The app works at that one address only. Lists from before
+stay open by their links; `data/inventory.db` (it was empty) is not used. `off` and `restart` go back. See
+[local-stack.md](local-stack.md), "Accounts"; there is no `first-household` on the phone.
 
 ## Differences from the local stack
 
@@ -56,7 +69,8 @@ The local stack on the node is not touched: other folder (`~/phone-build`), no s
 | Runtime | in the build | Termux packages `aspnetcore-runtime-10.0` (10.0.16) |
 | SQLite | bundled `e_sqlite3` | Termux's `libsqlite`, linked as `libe_sqlite3.so` into each service folder by `phone-stack.sh start` |
 | Script | `scripts/stack.sh` | `deploy/phone/phone-stack.sh` (on the phone), driven by `scripts/phone-deploy.sh` |
-| Backup, restore, smoke | yes | none yet |
+| Backup, restore, smoke | yes | backup only (below) |
+| Foreign keys in SQLite | on in the bundled library | off in Termux's: `phone-stack.sh` passes `Foreign Keys=True`, InventoryService sets it for the households' files. A new database needs the same |
 | Start after a reboot | manual | manual |
 
 Why the SQLite link: Termux's .NET reports the platform `linux-bionic-arm64`. No NuGet package ships a native
@@ -71,8 +85,9 @@ service gains a dependency (`find <publish folder> -name '*.so'`).
   address (Cloudflare Tunnel; owner has not yet chosen the domain or issued a token).
 - **Android may stop the processes.** `phone-stack.sh start` takes a Termux wake lock; battery optimisation and
   the phantom-process limit are unchanged. If `status` shows services stopped, start again and tell the owner.
-- **No backups.** Treat everything on the phone as disposable test data.
-- **Photo recognition** has no provider key on the phone, so `capabilities.recognition` is false.
+- **Backups** are made with the stack stopped, by every `deploy` and by `backup`: one tar of `data/` and `config/` in `~/checkme-stack/backups`
+  on the phone, newest 5 kept. It holds the keys and the key ring, so keep it private. No restore command: stop, put `data/` back, start.
+- **Photo recognition** works for a household once its owner has entered a key in the app; the photo comes from the phone's camera app, which plain HTTP allows.
 - The address `192.168.50.98` is not reserved on the router as far as is known; it can change.
 
 ## Rules for agents

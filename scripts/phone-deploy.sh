@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Deploy the stack to the test phone (Termux on Android) from the Engineering node. Runbook: docs/phone-stack.md.
 #
-#   scripts/phone-deploy.sh deploy     build, push, restart on the phone, check over the network
+#   scripts/phone-deploy.sh deploy     build, push, stop, back up and start on the phone, check over the network
 #   scripts/phone-deploy.sh build      publish everything (framework-dependent) into $PHONE_BUILD_DIR/app
 #   scripts/phone-deploy.sh push       copy $PHONE_BUILD_DIR/app and the phone script to the phone (app.next)
-#   scripts/phone-deploy.sh start|stop|restart|status    run the phone's own script over SSH
+#   scripts/phone-deploy.sh start|stop|restart|status|backup    run the phone's own script over SSH
 #   scripts/phone-deploy.sh check      health, client and inventory routes from this node
 #
 # Sources are exported with `git archive` (default HEAD of each repo), so the checkouts get no build output.
@@ -102,16 +102,19 @@ cmd_push() {
 }
 
 cmd_check() {
-  local path want got failed=0
+  local path want got failed=0 accounts inventory=401
+  # With accounts on, /accounts/v1/providers is a list and the old way to the inventory is closed; without, it is the app's page.
+  accounts="$(curl -s --max-time 8 "$phone_url/accounts/v1/providers" || true)"
+  if [[ "$accounts" == '['* ]]; then echo "accounts on: $accounts"; inventory=404; else echo "accounts off"; fi
   while read -r path want; do
     got="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$phone_url$path" || true)"
     if [[ "$got" == "$want" ]]; then echo "ok   $path -> $got"; else echo "FAIL $path -> $got (expected $want)"; failed=1; fi
-  done <<'ROUTES'
+  done <<ROUTES
 /gateway/health 200
 /health 200
 / 200
 /api/v1/anything 404
-/inventory/api/Items 401
+/inventory/api/Items $inventory
 ROUTES
   [[ $failed == 0 ]] || die "the phone's stack does not answer as expected on $phone_url"
   say "the phone's stack answers on $phone_url"
@@ -120,8 +123,9 @@ ROUTES
 case "${1:-}" in
   build) cmd_build ;;
   push) cmd_push ;;
-  deploy) cmd_build; cmd_push; remote "$phone_dir/phone-stack.sh restart"; remote "$phone_dir/phone-stack.sh status"; cmd_check ;;
-  start|stop|restart|status) remote "$phone_dir/phone-stack.sh $1" ;;
+  deploy) cmd_build; cmd_push; remote "$phone_dir/phone-stack.sh stop"
+    remote "$phone_dir/phone-stack.sh backup"; remote "$phone_dir/phone-stack.sh start"; remote "$phone_dir/phone-stack.sh status"; cmd_check ;;
+  start|stop|restart|status|backup) remote "$phone_dir/phone-stack.sh $1" ;;
   check) cmd_check ;;
   *) sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
