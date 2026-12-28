@@ -56,3 +56,8 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Background: Owner 2026-12-24 and 2026-12-25 described the product as an inventory service for individuals and small businesses with the checklist as one view of it, sign-in through outside providers "at some point", an offline checklist without registration, and "a single service (serving many individuals or SMEs)" with white label or a separate installation for a big brand.
 - Question: approve the direction, and answer its seven open decisions (forecasting, sharing without an account, parties and roles, sign-in service, when, data, withdrawing Q-08).
 - Working assumption: PLAN D23.
+
+## Q-11 Included photo recognition (PLAN D25, RecognitionService R13)
+- Status: OPEN, does not block the work. Owner 2026-12-28: "id like to have the option to use inhouse key(we will be billing them for some service anyway)".
+- Question: is it included for everyone or part of a paid plan, and how many photos a month?
+- Working assumption: included for every household where the installation offers it, 100 photos a month each, with a cap on the total. There are no plans or payments in the app yet; usage is recorded per household so it can be billed later. Before sign-up is open to the public, the allowance has to depend on a plan or an approval, otherwise anyone can create households to use it.
