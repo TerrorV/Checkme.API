@@ -8,17 +8,37 @@ recognition_data="$stack/data/recognition"; keyring="$stack/data/recognition-key
 run="$stack/run"; logs="$stack/logs"
 STACK_BIND="${STACK_BIND:-0.0.0.0}"; STACK_PORT=8480; CHECKME_PORT=5480; INVENTORY_PORT=5481; RECOGNITION_PORT=5482
 backups="$stack/backups"; parties="$data/parties"
-# Settings, no secrets: CHECKME_ACCOUNTS=off|test and CHECKME_PUBLIC_ORIGIN (docs/phone-stack.md, "Accounts").
+included_key="$config/included.key" # the installation's key for households; only RecognitionService gets it
+# Settings, no secrets: CHECKME_ACCOUNTS=off|test, CHECKME_PUBLIC_ORIGIN, CHECKME_DEFAULT_PLAN=free|paid|unlimited,
+# RECOGNITION_INCLUDED=off|on and what goes with it (docs/phone-stack.md, "Accounts" and "The included key").
 if [[ -f "$config/stack.env" ]]; then . "$config/stack.env"; fi
 CHECKME_ACCOUNTS="${CHECKME_ACCOUNTS:-off}"; CHECKME_PUBLIC_ORIGIN="${CHECKME_PUBLIC_ORIGIN:-http://192.168.50.98:$STACK_PORT}"
+CHECKME_DEFAULT_PLAN="${CHECKME_DEFAULT_PLAN:-unlimited}" # a test host (owner 2026-12-28); the gateway's own default is free
+RECOGNITION_INCLUDED="${RECOGNITION_INCLUDED:-off}"; RECOGNITION_INCLUDED_ENGINE="${RECOGNITION_INCLUDED_ENGINE:-claude}"
+RECOGNITION_INCLUDED_MODEL="${RECOGNITION_INCLUDED_MODEL:-claude-haiku-5-5}"
+RECOGNITION_FREE_PHOTOS="${RECOGNITION_FREE_PHOTOS:-10}"; RECOGNITION_PAID_PHOTOS="${RECOGNITION_PAID_PHOTOS:-100}"
+RECOGNITION_TOTAL_PHOTOS="${RECOGNITION_TOTAL_PHOTOS:-5000}"; RECOGNITION_TOTAL_COST="${RECOGNITION_TOTAL_COST:-20}"
 services=(gateway inventory recognition checkme-api)
 say(){ echo "[stack] $*"; }
 die(){ echo "[stack] ERROR: $*" >&2; exit 1; }
 pid_of(){ local f="$run/$1.pid" p; [[ -f "$f" ]] || return 1; p="$(<"$f")"; kill -0 "$p" 2>/dev/null && { echo "$p"; return 0; }; rm -f "$f"; return 1; }
 code(){ curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$1" || true; }
 ensure_secret(){ grep -q "^$1=" "$config/secrets.env" 2>/dev/null || { echo "$1=$(head -c 32 /dev/urandom | base64 | tr -d '/+=\n' | head -c 40)" >> "$config/secrets.env"; chmod 600 "$config/secrets.env"; say "generated $1 into config/secrets.env"; }; }
+offers_included_key(){ [[ "$RECOGNITION_INCLUDED" == on && "$CHECKME_ACCOUNTS" == test ]]; } # it is for households only
+check_included_key(){ # says what is wrong with the file, never what is in it
+  offers_included_key || return 0
+  local next="$app"; [[ ! -d "$stack/app.next" ]] || next="$stack/app.next"
+  grep -qs IncludedOptions "$next/recognition/RecognitionService.dll" || die "the build in $next is from before REC-010 and has no included key; deploy a newer one"
+  [[ -f "$included_key" ]] || die "RECOGNITION_INCLUDED=on needs the API key in $included_key"
+  [[ "$(stat -Lc %a "$included_key")" == *00 ]] || die "others may read $included_key: run chmod 600 $included_key"
+  [[ "$(<"$included_key")" =~ ^[^[:space:]]+$ ]] || die "$included_key must hold the API key on one line and nothing else"
+}
 prepare(){
   [[ "$CHECKME_ACCOUNTS" == off || "$CHECKME_ACCOUNTS" == test ]] || die "CHECKME_ACCOUNTS must be off or test, not $CHECKME_ACCOUNTS"
+  [[ "$CHECKME_DEFAULT_PLAN" =~ ^(free|paid|unlimited)$ ]] || die "CHECKME_DEFAULT_PLAN must be free, paid or unlimited, not $CHECKME_DEFAULT_PLAN"
+  [[ "$RECOGNITION_INCLUDED" == off || "$RECOGNITION_INCLUDED" == on ]] || die "RECOGNITION_INCLUDED must be off or on, not $RECOGNITION_INCLUDED"
+  [[ "$RECOGNITION_INCLUDED_ENGINE" =~ ^[A-Za-z0-9_]+$ ]] || die "RECOGNITION_INCLUDED_ENGINE may have letters, digits and _ only"
+  check_included_key
   mkdir -p "$config" "$data" "$recognition_data" "$keyring" "$run" "$logs"
   chmod 700 "$config" "$data" "$recognition_data" "$keyring"
   ensure_secret INVENTORY_API_KEY; ensure_secret RECOGNITION_SERVICE_KEY; ensure_secret RECOGNITION_ADMIN_KEY
@@ -65,10 +85,24 @@ cmd_start(){
   local extra=()
   # Each household has settings and keys of its own there, which InventoryService manages for its owners.
   [[ "$CHECKME_ACCOUNTS" == off ]] || extra=(Access__PartyManagers__0=inventory)
+  if offers_included_key; then
+    local offer=Recognition__Included__ mode
+    for mode in Item Receipt Cart; do
+      extra+=("${offer}Modes__${mode}__Engine=$RECOGNITION_INCLUDED_ENGINE" "${offer}Modes__${mode}__Model=$RECOGNITION_INCLUDED_MODEL")
+    done
+    extra+=("${offer}Enabled=true" "${offer}DefaultPlan=$CHECKME_DEFAULT_PLAN" "${offer}Plans__free=$RECOGNITION_FREE_PHOTOS"
+      "${offer}Plans__paid=$RECOGNITION_PAID_PHOTOS" "${offer}Plans__unlimited=unlimited" "${offer}Total__Photos=$RECOGNITION_TOTAL_PHOTOS"
+      "${offer}Total__Cost=$RECOGNITION_TOTAL_COST" "Recognition__Engines__${RECOGNITION_INCLUDED_ENGINE}__ApiKey=$(<"$included_key")")
+  fi
   with_env ASPNETCORE_ENVIRONMENT=Production ConnectionStrings__Recognition="Data Source=$recognition_data/recognition.db;Foreign Keys=True" \
     KeyRing__Folder="$keyring" Access__ServiceKeys__inventory="$RECOGNITION_SERVICE_KEY" Access__AdminKey="$RECOGNITION_ADMIN_KEY" \
     "${extra[@]}" -- launch recognition RecognitionService.dll --urls "http://127.0.0.1:$RECOGNITION_PORT"
   wait_until recognition "http://127.0.0.1:$RECOGNITION_PORT/health" 200
+  if offers_included_key; then
+    say "included key: on, from $included_key; for all households together at most $RECOGNITION_TOTAL_PHOTOS photos and a cost of $RECOGNITION_TOTAL_COST a month"
+    ! curl -sf --max-time 5 -H @<(printf 'X-Admin-Key: %s\n' "$RECOGNITION_ADMIN_KEY") "http://127.0.0.1:$RECOGNITION_PORT/v1/settings" | grep -q '"source":"settings"' \
+      || say "WARNING: an API key was entered with the admin key; for its engine that one is used and pays, not $included_key"
+  elif [[ "$RECOGNITION_INCLUDED" == on ]]; then say "included key: not used, it is for households and accounts are off"; fi
   say "start inventory on 127.0.0.1:$INVENTORY_PORT"
   if [[ "$CHECKME_ACCOUNTS" == test ]]; then # a database per household; inventory.db is not touched
     mkdir -p "$parties"; chmod 700 "$parties"
@@ -81,7 +115,7 @@ cmd_start(){
   say "start gateway on $STACK_BIND:$STACK_PORT, accounts: $CHECKME_ACCOUNTS"
   extra=()
   [[ "$CHECKME_ACCOUNTS" == off ]] || extra=(Accounts__Enabled=true Accounts__TestSignIn=true Accounts__AllowInsecureHttp=true
-    Accounts__PublicOrigin="$CHECKME_PUBLIC_ORIGIN" Accounts__InventoryApiKey="$INVENTORY_API_KEY" ConnectionStrings__Accounts="Data Source=$data/accounts.db;Foreign Keys=True")
+    Accounts__PublicOrigin="$CHECKME_PUBLIC_ORIGIN" Accounts__DefaultPlan="$CHECKME_DEFAULT_PLAN" Accounts__InventoryApiKey="$INVENTORY_API_KEY" ConnectionStrings__Accounts="Data Source=$data/accounts.db;Foreign Keys=True")
   with_env ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://$STACK_BIND:$STACK_PORT" Gateway__ClientRoot="$app/client" \
     ReverseProxy__Clusters__checkme__Destinations__local__Address="http://127.0.0.1:$CHECKME_PORT/" \
     ReverseProxy__Clusters__inventory__Destinations__local__Address="http://127.0.0.1:$INVENTORY_PORT/" \
@@ -103,19 +137,20 @@ cmd_backup(){ # only with everything stopped: there is no SQLite tool here for a
   local s f; for s in "${services[@]}"; do ! pid_of "$s" >/dev/null || die "stop the stack first"; done
   [[ -d "$data" ]] || { say "no data yet, nothing to back up"; return 0; }
   mkdir -p "$backups"; chmod 700 "$backups"; f="$backups/$(date -u +%Y%m%dT%H%M%SZ).tar"
-  ( umask 077; tar -C "$stack" -cf "$f.partial" data config ); tar -tf "$f.partial" >/dev/null; mv "$f.partial" "$f"
+  ( umask 077; tar -C "$stack" --exclude=config/included.key -cf "$f.partial" data config ); tar -tf "$f.partial" >/dev/null; mv "$f.partial" "$f"
   ls -1t "$backups"/*.tar | tail -n +6 | while read -r s; do rm -f "$s"; done
-  say "backup in $f"
+  say "backup in $f; it has the keys in config/secrets.env and the key ring$([[ ! -f "$included_key" ]] || echo ", but not config/included.key")"
 }
 cmd_status(){
   local rc=0
   for s in checkme-api recognition inventory gateway; do if pid_of "$s" >/dev/null; then echo "$s: running (pid $(pid_of "$s"))"; else echo "$s: stopped"; rc=3; fi; done
   echo "gateway /gateway/health: $(code "http://127.0.0.1:$STACK_PORT/gateway/health")"
   echo "checkme /health: $(code "http://127.0.0.1:$STACK_PORT/health")"
-  echo "accounts: $CHECKME_ACCOUNTS$([[ "$CHECKME_ACCOUNTS" == off ]] || echo ", test sign-in; the app works at $CHECKME_PUBLIC_ORIGIN only")"
+  echo "accounts: $CHECKME_ACCOUNTS$([[ "$CHECKME_ACCOUNTS" == off ]] || echo ", test sign-in; the app works at $CHECKME_PUBLIC_ORIGIN only; plan of a household: $CHECKME_DEFAULT_PLAN")"
+  echo "included key: $RECOGNITION_INCLUDED$([[ "$RECOGNITION_INCLUDED" == off ]] || offers_included_key || echo " in stack.env, but not used without accounts")"
   echo "inventory (this phone only, no key, expect 401): $(code "http://127.0.0.1:$INVENTORY_PORT/api/Items")"
   echo "client /: $(code "http://127.0.0.1:$STACK_PORT/")"
   [[ -f "$app/BUILD_INFO" ]] && sed 's/^/build: /' "$app/BUILD_INFO"
   return $rc
 }
-case "${1:-}" in start) cmd_start;; stop) cmd_stop;; restart) cmd_stop; cmd_start;; status) cmd_status;; backup) cmd_backup;; *) echo "usage: $0 start|stop|restart|status|backup"; exit 2;; esac
+case "${1:-}" in start) cmd_start;; stop) cmd_stop;; restart) prepare; cmd_stop; cmd_start;; status) cmd_status;; backup) cmd_backup;; *) echo "usage: $0 start|stop|restart|status|backup"; exit 2;; esac

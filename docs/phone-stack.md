@@ -61,6 +61,30 @@ Test sign-in: whoever is on the home network can sign in under any name. The app
 stay open by their links; `data/inventory.db` (it was empty) is not used. `off` and `restart` go back. See
 [local-stack.md](local-stack.md), "Accounts"; there is no `first-household` on the phone.
 
+Every household is on the plan `unlimited`, because this is a test host (owner 2026-12-28). To see what the other plans look like, add one of these
+lines to `stack.env` and restart; there is no `plans` command on the phone, so it goes for all households:
+
+```
+CHECKME_DEFAULT_PLAN=free
+CHECKME_DEFAULT_PLAN=paid
+```
+
+## The included key
+
+Off by default. With it all households recognise photos with one key of the owner's, who pays for them; what it means, the allowances and the total
+are as in [local-stack.md](local-stack.md), "The included key", with the same lines in `stack.env`. Only the owner decides to switch it on
+here, because the key is theirs and whoever is on the home network can make a household. On the phone, in Termux:
+
+```
+(umask 077; read -rsp 'API key: ' KEY; printf '%s\n' "$KEY" >~/checkme-stack/config/included.key)
+echo RECOGNITION_INCLUDED=on >>~/checkme-stack/config/stack.env
+~/checkme-stack/phone-stack.sh restart
+```
+
+The build must be from after REC-010. When the file is missing, can be read by others or holds more than one word, `restart` says so and leaves the stack running;
+`deploy` has stopped it by then. The key is not printed or logged, only RecognitionService gets it, and the backups leave the file out.
+An API key entered earlier with the admin key wins over the file; `start` warns.
+
 ## Differences from the local stack
 
 | | Local stack (node) | Phone |
@@ -86,8 +110,9 @@ service gains a dependency (`find <publish folder> -name '*.so'`).
 - **Android may stop the processes.** `phone-stack.sh start` takes a Termux wake lock; battery optimisation and
   the phantom-process limit are unchanged. If `status` shows services stopped, start again and tell the owner.
 - **Backups** are made with the stack stopped, by every `deploy` and by `backup`: one tar of `data/` and `config/` in `~/checkme-stack/backups`
-  on the phone, newest 5 kept. It holds the keys and the key ring, so keep it private. No restore command: stop, put `data/` back, start.
-- **Photo recognition** works for a household once its owner has entered a key in the app; the photo comes from the phone's camera app, which plain HTTP allows.
+  on the phone, newest 5 kept. It holds the keys in `config/secrets.env` and the key ring, so keep it private; `config/included.key` is left out, so put that key
+  back by hand after a loss. No restore command: stop, put `data/` back, start.
+- **Photo recognition** works for a household once its owner has entered a key in the app, or for all with the included key; the photo comes from the phone's camera app, which plain HTTP allows.
 - The address `192.168.50.98` is not reserved on the router as far as is known; it can change.
 
 ## Rules for agents

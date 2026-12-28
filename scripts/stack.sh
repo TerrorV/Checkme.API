@@ -17,7 +17,8 @@
 #   scripts/stack.sh plans [set HOUSEHOLD PLAN]
 #                                       accounts on: list the households and their plans, or give one a plan
 #
-# Accounts with test sign-in (docs/accounts-v1.md) are on with CHECKME_ACCOUNTS=test, off without.
+# Accounts with test sign-in (docs/accounts-v1.md) are on with CHECKME_ACCOUNTS=test, off without. With them,
+# RECOGNITION_INCLUDED=on lets households recognise photos with the key in config/included.key.
 # The client is built for the brand CHECKME_BRAND (a folder brand/<name>/ in Check-me; default domako).
 # Stack folder: $CHECKME_STACK_DIR (default ~/checkme-stack). Settings: $CHECKME_STACK_DIR/config/stack.env,
 # created from deploy/local/stack.env.sample. Nothing here talks to production.
@@ -34,6 +35,7 @@ keyring_backups="$stack/backups-keyring" # not in $backups: whoever has database
 recognition_data="$data/recognition"
 keyring="$data/recognition-keys" # RecognitionService refuses a key ring in or below its database's folder
 parties="$data/parties" # with accounts on, the inventory of each household (InventoryService's Parties:Folder)
+included_key="$config/included.key" # not in secrets.env: only RecognitionService gets it. In no backup, like all of config/
 pictures="$data/checkme-pictures" # Checkme.API keeps the pictures of items beside checkme.db, under its name
 rid="linux-x64"
 services=(checkme-api recognition inventory gateway) # start order; stopped in reverse
@@ -80,8 +82,19 @@ load_config() {
   BACKUP_KEEP="${BACKUP_KEEP:-14}"
   CHECKME_ACCOUNTS="${CHECKME_ACCOUNTS:-off}"
   [[ "$CHECKME_ACCOUNTS" == off || "$CHECKME_ACCOUNTS" == test ]] || die "CHECKME_ACCOUNTS must be off or test, not $CHECKME_ACCOUNTS"
-  CHECKME_DEFAULT_PLAN="${CHECKME_DEFAULT_PLAN:-free}"
+  # This stack is for testing (owner 2026-12-28); the gateway's own default is free.
+  CHECKME_DEFAULT_PLAN="${CHECKME_DEFAULT_PLAN:-unlimited}"
   [[ "$CHECKME_DEFAULT_PLAN" =~ ^(free|paid|unlimited)$ ]] || die "CHECKME_DEFAULT_PLAN must be free, paid or unlimited, not $CHECKME_DEFAULT_PLAN"
+  RECOGNITION_INCLUDED="${RECOGNITION_INCLUDED:-off}"
+  [[ "$RECOGNITION_INCLUDED" == off || "$RECOGNITION_INCLUDED" == on ]] || die "RECOGNITION_INCLUDED must be off or on, not $RECOGNITION_INCLUDED"
+  RECOGNITION_INCLUDED_ENGINE="${RECOGNITION_INCLUDED_ENGINE:-claude}"
+  # It becomes part of a variable's name.
+  [[ "$RECOGNITION_INCLUDED_ENGINE" =~ ^[A-Za-z0-9_]+$ ]] || die "RECOGNITION_INCLUDED_ENGINE may have letters, digits and _ only"
+  RECOGNITION_INCLUDED_MODEL="${RECOGNITION_INCLUDED_MODEL:-claude-haiku-5-5}"
+  RECOGNITION_FREE_PHOTOS="${RECOGNITION_FREE_PHOTOS:-10}"
+  RECOGNITION_PAID_PHOTOS="${RECOGNITION_PAID_PHOTOS:-100}"
+  RECOGNITION_TOTAL_PHOTOS="${RECOGNITION_TOTAL_PHOTOS:-5000}"
+  RECOGNITION_TOTAL_COST="${RECOGNITION_TOTAL_COST:-20}"
   CHECKME_PUBLIC_ORIGIN="${CHECKME_PUBLIC_ORIGIN:-http://$(hostname_for_urls):$STACK_PORT}"
   INVENTORY_POLL_INTERVAL="${INVENTORY_POLL_INTERVAL:-00:00:10}"
   CHECKME_BRAND="${CHECKME_BRAND:-domako}"
@@ -264,6 +277,31 @@ export_accounts() { # origin accounts.db; the settings of a gateway with account
   export ConnectionStrings__Accounts="Data Source=$2" Accounts__DefaultPlan="$CHECKME_DEFAULT_PLAN"
 }
 
+offers_included_key() { [[ "$RECOGNITION_INCLUDED" == on && "$CHECKME_ACCOUNTS" == test ]]; } # it is for households only
+
+check_included_key() { # before anything is stopped or started; says what is wrong with the file, never what is in it
+  offers_included_key || return 0
+  local app="$stack/app"
+  [[ ! -d "$stack/app.next" ]] || app="$stack/app.next"
+  # An older service would stop at settings it does not know.
+  grep -qs IncludedOptions "$app/recognition/RecognitionService.dll" \
+    || die "the build in $app is from before REC-010 and has no included key: run scripts/stack.sh up"
+  [[ -f "$included_key" ]] || die "RECOGNITION_INCLUDED=on needs the API key in $included_key (docs/local-stack.md, The included key)"
+  [[ "$(stat -Lc %a "$included_key")" == *00 ]] || die "others may read $included_key: run chmod 600 $included_key"
+  [[ "$(<"$included_key")" =~ ^[^[:space:]]+$ ]] || die "$included_key must hold the API key on one line and nothing else"
+}
+
+export_included_key() { # the offer of RecognitionService's Recognition:Included, for whoever starts it from this shell
+  local offer=Recognition__Included__ mode
+  export "Recognition__Engines__${RECOGNITION_INCLUDED_ENGINE}__ApiKey=$(<"$included_key")"
+  for mode in Item Receipt Cart; do
+    export "${offer}Modes__${mode}__Engine=$RECOGNITION_INCLUDED_ENGINE" "${offer}Modes__${mode}__Model=$RECOGNITION_INCLUDED_MODEL"
+  done
+  export "${offer}Enabled=true" "${offer}DefaultPlan=$CHECKME_DEFAULT_PLAN" "${offer}Plans__unlimited=unlimited"
+  export "${offer}Plans__free=$RECOGNITION_FREE_PHOTOS" "${offer}Plans__paid=$RECOGNITION_PAID_PHOTOS"
+  export "${offer}Total__Photos=$RECOGNITION_TOTAL_PHOTOS" "${offer}Total__Cost=$RECOGNITION_TOTAL_COST"
+}
+
 launch_gateway() { # service bind port off|test [origin accounts.db [sign-in calls a minute]]
   (
     export ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://$2:$3" Gateway__ClientRoot="$stack/app/client"
@@ -294,6 +332,8 @@ cmd_start() {
   [[ -x "$app/checkme-api/Checkme.API" ]] || die "nothing built yet: run scripts/stack.sh build"
   [[ -x "$app/recognition/RecognitionService" ]] \
     || die "the build in $app is from before CM-086 and has no RecognitionService: run scripts/stack.sh up"
+
+  check_included_key
 
   # The services go by the name of the brand that was built. Empty (a build from before CM-075): their own defaults.
   local product_name
@@ -329,10 +369,18 @@ cmd_start() {
     export KeyRing__Folder="$keyring" Access__ServiceKeys__inventory="$RECOGNITION_SERVICE_KEY" Access__AdminKey="$RECOGNITION_ADMIN_KEY"
     # Each household has settings and keys of its own there, which InventoryService manages for its owners.
     [[ "$CHECKME_ACCOUNTS" == off ]] || export Access__PartyManagers__0=inventory
+    ! offers_included_key || export_included_key
     # --urls and not ASPNETCORE_URLS: the "Urls" of a settings file would win over the variable.
     launch recognition "$app/recognition" "$app/recognition/RecognitionService" --urls "http://127.0.0.1:$RECOGNITION_PORT"
   )
   wait_until recognition "http://127.0.0.1:$RECOGNITION_PORT/health" 200 recognition
+  if offers_included_key; then
+    say "included key: on, from $included_key; for all households together at most $RECOGNITION_TOTAL_PHOTOS photos and a cost of $RECOGNITION_TOTAL_COST a month"
+    ! recognition_get /v1/settings "X-Admin-Key: $RECOGNITION_ADMIN_KEY" | grep -q '"source":"settings"' \
+      || echo "stack: an API key was entered with the admin key; for its engine that one is used and pays, not $included_key. To remove it: docs/local-stack.md, The included key" >&2
+  elif [[ "$RECOGNITION_INCLUDED" == on ]]; then
+    say "included key: not used, it is for households and accounts are off"
+  fi
 
   say "start inventory on 127.0.0.1:$INVENTORY_PORT"
   (
@@ -390,14 +438,22 @@ cmd_stop() {
   [[ $stopped == 1 ]] || say "not running"
 }
 
-recognition_status() { # RecognitionService's own answer: {"ready":...,"modes":[...],"reason":...}; empty when it gives none
-  # The key goes through a pipe, not the command line, which other users of the machine can read.
-  curl -sf -m 5 -H @<(printf 'X-Api-Key: %s\n' "$RECOGNITION_SERVICE_KEY") "http://127.0.0.1:$RECOGNITION_PORT/v1/status" 2>/dev/null || true
+recognition_get() { # path header...; empty when there is no answer
+  local path="$1"
+  shift
+  # The headers go through a pipe, not the command line, which other users of the machine can read: they have keys.
+  curl -sf -m 5 -H @<(printf '%s\n' "$@") "http://127.0.0.1:$RECOGNITION_PORT$path" 2>/dev/null || true
 }
+
+recognition_status() { # [household]; RecognitionService's own answer: {"ready":...,"modes":[...],"reason":...,"allowance":...}
+  recognition_get /v1/status "X-Api-Key: $RECOGNITION_SERVICE_KEY" ${1:+"X-Party-Id: $1" "X-Party-Plan: $CHECKME_DEFAULT_PLAN"}
+}
+
+nobody="00000000-0000-4000-8000-000000000000" # stands for a household that has just been made
 
 cmd_status() {
   load_config
-  local s pid rc=0
+  local s pid rc=0 household=""
   for s in "${services[@]}"; do
     if pid="$(pid_of "$s")"; then
       echo "$s: running (pid $pid)"
@@ -410,6 +466,7 @@ cmd_status() {
   echo "gateway $url/gateway/health: $(http_code "$url/gateway/health")"
   echo "checkme $url/health: $(http_code "$url/health")"
   if has_accounts "$url"; then
+    household="$nobody"
     echo "accounts: on, test sign-in; the app works at one address only ($CHECKME_PUBLIC_ORIGIN unless stack.env was changed since the start)"
     echo "inventory http://127.0.0.1:$INVENTORY_PORT/api/Items (this machine only, no key, expect 401): $(http_code "http://127.0.0.1:$INVENTORY_PORT/api/Items")"
   else
@@ -417,7 +474,7 @@ cmd_status() {
     echo "inventory $url/inventory/api/Items (no key, expect 401): $(http_code "$url/inventory/api/Items")"
   fi
   echo "recognition http://127.0.0.1:$RECOGNITION_PORT/health (this machine only): $(http_code "http://127.0.0.1:$RECOGNITION_PORT/health")"
-  echo "photo recognition: $(recognition_status)"
+  echo "photo recognition${household:+ of a new household}: $(recognition_status "$household")"
   echo "origin: http://$(hostname_for_urls):$STACK_PORT  data: $data  logs: $logs"
   echo "inventory API key: $config/secrets.env (INVENTORY_API_KEY)"
   echo "admin key of photo recognition: $config/secrets.env (RECOGNITION_ADMIN_KEY)"
@@ -640,14 +697,14 @@ cmd_plans() {
 # ---- smoke ----
 
 check_routes() { # origin; how the inventory is reached differs with accounts
-  local party="00000000-0000-4000-8000-000000000000" path code
+  local path code
   [[ "$(http_code "$1/gateway/health")" == 200 ]] || die "$1/gateway/health does not answer 200"
   [[ "$(http_code "$1/health")" == 200 ]] || die "$1/health (Checkme.API) does not answer 200"
   if [[ "$CHECKME_ACCOUNTS" == test ]]; then
     has_accounts "$1" || die "$1 has no accounts, but CHECKME_ACCOUNTS=test: run scripts/stack.sh restart"
     code="$(http_code -H @<(printf 'X-Api-Key: %s\n' "$INVENTORY_API_KEY") "$1/inventory/api/Items")"
     [[ "$code" == 404 ]] || die "$1/inventory/api/Items must be closed with accounts on, but answered $code"
-    path="$1/parties/$party/inventory/api/Items"
+    path="$1/parties/$nobody/inventory/api/Items"
     [[ "$(http_code "$path")" == 401 ]] || die "$path without a session is not 401"
   else
     ! has_accounts "$1" || die "$1 has accounts, but CHECKME_ACCOUNTS=off: run scripts/stack.sh restart"
@@ -667,11 +724,21 @@ check_recognition() { # origin; the app is told what RecognitionService says, an
       | python3 -c 'import json,sys; print(json.load(sys.stdin)["recognition"])' 2>/dev/null)" || die "$1/inventory/api/capabilities does not answer"
     [[ "$told" == "$status" ]] || die "capabilities.recognition is $told, but RecognitionService's ready is $status"
     told="capabilities.recognition: $told"
+  else
+    told="$(recognition_status "$nobody" | python3 -c 'import json,sys; a=json.load(sys.stdin); print(a["ready"], a.get("allowance", {}).get("plan", "none"))' 2>/dev/null)" \
+      || die "RecognitionService does not answer for a household"
+    if offers_included_key; then
+      [[ "$told" == "True $CHECKME_DEFAULT_PLAN" ]] || die "a new household cannot use the included key: $(recognition_status "$nobody")"
+      told="a new household can use the included key, plan $CHECKME_DEFAULT_PLAN"
+    else
+      [[ "$told" == *" none" ]] || die "RECOGNITION_INCLUDED=off, but a new household has the included key: run scripts/stack.sh restart"
+      told="each household has its own answer, no included key"
+    fi
   fi
   host="$(hostname_for_urls)"
   [[ "$(http_code "http://$host:$RECOGNITION_PORT/health")" == 000 ]] \
     || die "port $RECOGNITION_PORT answers on $host; RecognitionService must listen on 127.0.0.1 only"
-  echo "photo recognition: OK (${told:-each household has its own answer})"
+  echo "photo recognition: OK ($told)"
 }
 
 smoke_accounts="$run/smoke-accounts" # with accounts off, the accounts the tests make, until they are done
@@ -758,13 +825,13 @@ case "${1:-}" in
   build) cmd_build ;;
   start) cmd_start ;;
   stop) cmd_stop ;;
-  restart) cmd_stop; cmd_start ;;
-  up) cmd_build; cmd_stop; cmd_start ;;
+  restart) load_config; check_included_key; cmd_stop; cmd_start ;;
+  up) cmd_build; check_included_key; cmd_stop; cmd_start ;;
   status) cmd_status ;;
   backup) cmd_backup ;;
   restore) shift; cmd_restore "$@" ;;
   smoke) shift; cmd_smoke "$@" ;;
   first-household) shift; cmd_first_household "$@" ;;
   plans) shift; cmd_plans "$@" ;;
-  *) sed -n '2,23p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,24p' "$0" >&2; exit 2 ;;
 esac

@@ -44,12 +44,12 @@ All from the Checkme.API checkout; nothing needs root or system packages (.NET S
 | `scripts/stack.sh start` | Takes `app.next/` into use (the previous build is kept in `app.prev/`), starts the four processes detached (`setsid`), waits for the health of each and for `/health` through the gateway. A build from before CM-086 has no RecognitionService and does not start: run `up`. |
 | `scripts/stack.sh stop` | Stops gateway, InventoryService, RecognitionService, Checkme.API (TERM, KILL after 15 s). A clean stop checkpoints the SQLite `-wal` files. |
 | `scripts/stack.sh restart` / `up` | Stop + start / build + stop + start. |
-| `scripts/stack.sh status` | Processes, health, whether photo recognition is ready (`no_key`: no API key entered yet), build info. Exit 3 when a process is down. |
+| `scripts/stack.sh status` | Processes, health, whether photo recognition is ready (`no_key`: no API key entered yet; with accounts on, what a household that has just been made would be told), build info. Exit 3 when a process is down. |
 | `scripts/stack.sh backup` | Online copy of the databases, of the pictures and of the households' inventories into `backups/<UTC time>/`, and of the key ring into `backups-keyring/<UTC time>.tar` (see Backup). |
 | `scripts/stack.sh restore DIR` | Restore from a backup folder (see Restore). |
 | `scripts/stack.sh first-household OWNER NAME [LIST]` | With accounts on: gives the inventory from before accounts, and a list, to a household (see Accounts). |
 | `scripts/stack.sh plans`, `plans set HOUSEHOLD PLAN` | With accounts on: lists the households and their plans, or gives one household a plan (see Plans). |
-| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network; then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses a free port on `127.0.0.1` from which `scripts/smoke-clients.py` passes each connection on from another address of the node (`127.0.0.0/8`). The tests stand for many people; as one client they would use up `CHECKME_RATE_LIMIT`, which stays as it is for everybody. With a `BASE_URL` the browser goes there directly for the tests of the stack's setting and counts as one client, so with the default limits tests fail with `429`: of Checkme.API with accounts off, of signing in (30 calls a minute) with accounts on, where it must also be `CHECKME_PUBLIC_ORIGIN`. The tests come from the Check-me checkout's working tree. Each test runs in the setting it is meant for, whatever that of the stack is: for the tests of the other setting `smoke` starts a gateway on loopback in front of the same services, until the tests are done. With accounts off that one has accounts in a temporary database and no inventory, so the tests of a household's inventory are skipped; with accounts on all tests run, those of accounts through a second gateway on the same accounts, because the stack's own takes changes from its one address only. The lists the tests make stay in the databases, and with accounts on the accounts and households too. Needs `npm ci` done in the Check-me checkout. |
+| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network (with accounts on, that a new household can use the included key when it is switched on, and has none when it is not); then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses a free port on `127.0.0.1` from which `scripts/smoke-clients.py` passes each connection on from another address of the node (`127.0.0.0/8`). The tests stand for many people; as one client they would use up `CHECKME_RATE_LIMIT`, which stays as it is for everybody. With a `BASE_URL` the browser goes there directly for the tests of the stack's setting and counts as one client, so with the default limits tests fail with `429`: of Checkme.API with accounts off, of signing in (30 calls a minute) with accounts on, where it must also be `CHECKME_PUBLIC_ORIGIN`. The tests come from the Check-me checkout's working tree. Each test runs in the setting it is meant for, whatever that of the stack is: for the tests of the other setting `smoke` starts a gateway on loopback in front of the same services, until the tests are done. With accounts off that one has accounts in a temporary database and no inventory, so the tests of a household's inventory are skipped; with accounts on all tests run, those of accounts through a second gateway on the same accounts, because the stack's own takes changes from its one address only. The lists the tests make stay in the databases, and with accounts on the accounts and households too. Needs `npm ci` done in the Check-me checkout. |
 
 The processes do not restart by themselves and do not survive a container restart: run `scripts/stack.sh start`
 again.
@@ -62,6 +62,7 @@ again.
 | --- | --- |
 | `config/stack.env` | Settings, created from `deploy/local/stack.env.sample` (ports, brand, rate limit, backups kept, source repos and revisions). No secrets. |
 | `config/secrets.env` | `INVENTORY_API_KEY`, `RECOGNITION_SERVICE_KEY` (InventoryService's key for RecognitionService) and `RECOGNITION_ADMIN_KEY`, mode 600. Each is generated when the file has no line for it, also in an existing file. Never commit or paste them. |
+| `config/included.key` | Only for `RECOGNITION_INCLUDED=on`: the API key households may use (see The included key). You make it, mode 600. In no backup. |
 | `config/recognition.json` | The engines, models and prices photo recognition offers. No key. Created at the first start from RecognitionService's `samples/claude.json`. |
 | `app/checkme-api/`, `app/inventory/`, `app/recognition/`, `app/gateway/` | Self-contained publish output; each process runs with its folder as working directory. |
 | `app/client/` | Built client (Vite `dist/`). |
@@ -101,8 +102,8 @@ With `CHECKME_ACCOUNTS=test` these differ:
 | App | Settings |
 | --- | --- |
 | InventoryService | `Parties__Folder=data/parties` instead of `ConnectionStrings__Inventory`, `Checkme__BaseUrl=http://127.0.0.1:CHECKME_PORT/`, `Intake__PollInterval` (`INVENTORY_POLL_INTERVAL`, 10 s) |
-| RecognitionService | also `Access__PartyManagers__0=inventory` |
-| Checkme.Gateway | also `Accounts__Enabled`, `Accounts__TestSignIn` and `Accounts__AllowInsecureHttp` `=true`, `Accounts__PublicOrigin` (`CHECKME_PUBLIC_ORIGIN`), `Accounts__InventoryApiKey` (`INVENTORY_API_KEY`), `Accounts__DefaultPlan` (`CHECKME_DEFAULT_PLAN`, `free`), `ConnectionStrings__Accounts=Data Source=data/accounts.db` |
+| RecognitionService | also `Access__PartyManagers__0=inventory`; with `RECOGNITION_INCLUDED=on` also `Recognition__Included__...` and `Recognition__Engines__<engine>__ApiKey` (see The included key) |
+| Checkme.Gateway | also `Accounts__Enabled`, `Accounts__TestSignIn` and `Accounts__AllowInsecureHttp` `=true`, `Accounts__PublicOrigin` (`CHECKME_PUBLIC_ORIGIN`), `Accounts__InventoryApiKey` (`INVENTORY_API_KEY`), `Accounts__DefaultPlan` (`CHECKME_DEFAULT_PLAN`, `unlimited`), `ConnectionStrings__Accounts=Data Source=data/accounts.db` |
 
 All run with `ASPNETCORE_ENVIRONMENT=Production`. No CORS origin is configured: client and APIs share the origin.
 
@@ -146,7 +147,8 @@ Then run `scripts/stack.sh up`, or `restart` when the build is from CM-100 or la
 - The address and key of the inventory are gone from the app: members reach their household's inventory by being signed in.
 - Whether the ticked items of a list go to the inventory is a switch on that list, under "Lists and stores".
 - Photo recognition is set up per household, by its owner in the app. The key entered for the stack before is not used for
-  households, so the photo button is gone until an owner enters one. The admin key is not needed for that.
+  households, so the photo button is gone until an owner enters one. The admin key is not needed for that. Or let all
+  households use one key of yours: [The included key](#the-included-key).
 
 **Give today's inventory and a list to a first household**, once accounts are on in `stack.env`:
 
@@ -176,23 +178,31 @@ Nothing of the accounts is deleted; with `test` it is all there again.
 ### Plans
 
 Every household has a plan, `free`, `paid` or `unlimited` ([accounts-v1.md](accounts-v1.md), "Plans"). The gateway tells
-InventoryService with every call; what a plan allows is decided there, not here. Members see their plan; only the operator changes it,
+InventoryService with every call; how many photos a plan allows is under [The included key](#the-included-key). Members see their plan; only the operator changes it,
 with a command on this machine. It works while the stack runs and counts from the household's next call on:
 
 ```
 $ scripts/stack.sh plans
-2 household(s); plan by default: free
-0b0f9a52-6a0e-4a39-8d0c-0d1f6f0f4c11  free (default)       Our home (owner: Ana)
-5d7c2b1e-90f4-4f0a-b7a3-2f7f0a6f3e02  unlimited            Shop (owner: Boris, Clara)
+2 household(s); plan by default: unlimited
+0b0f9a52-6a0e-4a39-8d0c-0d1f6f0f4c11  unlimited (default)  Our home (owner: Ana)
+5d7c2b1e-90f4-4f0a-b7a3-2f7f0a6f3e02  free                 Shop (owner: Boris, Clara)
 
 $ scripts/stack.sh plans set 0b0f9a52-6a0e-4a39-8d0c-0d1f6f0f4c11 paid
-Household 0b0f9a52-6a0e-4a39-8d0c-0d1f6f0f4c11, Our home: the plan was free (default) and is now paid.
+Household 0b0f9a52-6a0e-4a39-8d0c-0d1f6f0f4c11, Our home: the plan was unlimited (default) and is now paid.
 ```
 
 An unknown plan or household is refused with exit code 1 and changes nothing. The list shows names: do not paste it anywhere public.
 
-`(default)`: nobody has chosen a plan for the household, so it has that of `CHECKME_DEFAULT_PLAN` in `config/stack.env`, `free` without
-such a line. That goes for new households and for those from before there were plans; after changing the line run
+`(default)`: nobody has chosen a plan for the household, so it has that of `CHECKME_DEFAULT_PLAN` in `config/stack.env`. Without
+such a line that is `unlimited`, because this stack is for testing (owner 2026-12-28); the gateway by itself, without this script, says
+`free`. To see the app as a household on another plan sees it, give one household that plan, or all of them with one of these lines:
+
+```
+CHECKME_DEFAULT_PLAN=free
+CHECKME_DEFAULT_PLAN=paid
+```
+
+That goes for new households and for those from before there were plans; after changing the line run
 `scripts/stack.sh restart`. A household that was given a plan keeps it, whatever the line says.
 
 Without the script it is `Checkme.Gateway plans` with the environment variables the gateway itself runs with.
@@ -239,6 +249,56 @@ A key counts at once, without a restart. The app asks whether photo recognition 
 (RecognitionService's README, "Configuration"; its `samples/ollama.json` is for a local Ollama). The file is yours: a
 new build does not change it, so compare the prices with the sample now and then. Its `Urls` has no effect here. Keep
 its `Timeout` at one minute or less, because InventoryService waits 75 seconds for an answer.
+
+### The included key
+
+With accounts on, all households can recognise photos with one key of yours, without any setup of their own. It is off until you
+switch it on. **You pay for every photo then**, test sign-in lets anyone who can open the address make a household, and the photos
+go to the provider under your agreement with it: set a spending limit there first.
+
+1. Put the key into a file of its own, which only you can read. This way it is neither on the screen nor in the shell's history:
+
+   ```
+   (umask 077; read -rsp 'API key: ' KEY; printf '%s\n' "$KEY" >~/checkme-stack/config/included.key)
+   ```
+
+2. In `config/stack.env`:
+
+   ```
+   CHECKME_ACCOUNTS=test
+   RECOGNITION_INCLUDED=on
+   ```
+
+3. `scripts/stack.sh restart`, or `up` when the build is from before REC-010. When the file is missing, can be read by others or
+   holds more than one word, the command says so and leaves the running stack alone. `status` then shows
+   `photo recognition of a new household: {"ready":true,...}`.
+
+A household that had entered a key of its own before stays on that; its owner can switch. `RECOGNITION_INCLUDED=off` and
+`restart` end the offer.
+
+| Line in `config/stack.env` | Without it | Meaning |
+| --- | --- | --- |
+| `RECOGNITION_FREE_PHOTOS` | `10` | Photos a month for each household on the plan `free`, a number or `unlimited` |
+| `RECOGNITION_PAID_PHOTOS` | `100` | The same for `paid`. The plan `unlimited` has no limit of its own |
+| `RECOGNITION_TOTAL_PHOTOS` | `5000` | The most photos a month for all households together, those on `unlimited` too; a number or `unlimited` |
+| `RECOGNITION_TOTAL_COST` | `20` | The same for the estimated cost, in the currency of `config/recognition.json` (USD). A number needs a price there for the model |
+| `RECOGNITION_INCLUDED_ENGINE` | `claude` | The engine in `config/recognition.json` that the key is for; letters, digits and `_` |
+| `RECOGNITION_INCLUDED_MODEL` | `claude-haiku-5-5` | The model that answers, one of that engine's `Models` |
+
+Every household is `unlimited` here unless you say otherwise; [Plans](#plans) has the lines for `free` and `paid`.
+
+**Where the key is:** in `config/included.key` and in the environment of the RecognitionService process, nowhere else. No command prints
+it, no log has it, and it is in no backup, as nothing in `config/` is. Only the settings RecognitionService shows to whoever has the admin key say
+its last four characters. A new key counts after `restart`. With accounts off it is not used
+at all, also with `RECOGNITION_INCLUDED=on`.
+
+**An API key entered earlier with the admin key wins** over the file, for its engine, and its owner pays. `start` warns when there is one.
+To remove it:
+
+```
+. ~/checkme-stack/config/secrets.env
+curl -X DELETE -H @<(echo "X-Admin-Key: $RECOGNITION_ADMIN_KEY") http://127.0.0.1:5482/v1/settings/engines/claude/key
+```
 
 ## Run a second branded instance
 
@@ -292,7 +352,8 @@ never used it). When one cannot be copied the others still are; the command then
 
 The key ring of photo recognition is not in `backups/<time>/` but in `backups-keyring/<time>.tar`, taken right after
 the databases. **Copy the two folders to different places:** whoever has both `recognition.db` and the key ring has
-the engine keys. Without the key ring only those keys are lost; enter them again. `config/` is not in any backup.
+the engine keys. Without the key ring only those keys are lost; enter them again. `config/` is not in any backup, so neither is
+`config/included.key`: keep that key somewhere safe yourself.
 
 ## Restore
 
@@ -394,3 +455,16 @@ InventoryService `5661a5c`, RecognitionService `a90e6f6`.
    upgraded, `inventory.db` was not. With the check or the copy made to fail, `inventory.db` stayed as it was and a
    second run succeeded.
 6. A damaged file of one household: the backup had the others, said so and failed.
+
+## Drill with the included key (2026-12-28, on the node)
+
+In a stack of its own as above, with accounts on, built from the working tree of CM-114. Check-me `1d55c53`, InventoryService `181b2e7`,
+RecognitionService `3c99070`. The keys were made up, and the engine's `BaseUrl` was a small server on loopback that notes the key it gets: no
+provider was called.
+
+1. Off, the default: a new household is told `no_key`; `smoke` OK.
+2. On, without the file, with a file others can read, and with two lines in it: `restart` refused each time and the stack kept running.
+3. On: a new household recognised a photo without any setup, on the plan `unlimited`, and the server got the key of the file. `smoke` OK.
+4. The household set to `free`: after 10 photos in the month nothing was left. With `CHECKME_DEFAULT_PLAN=paid` another had 99 of 100 left.
+5. With another key entered with the admin key: `start` warned and the server got that one; after removing it, that of the file again.
+6. The key was in no log, database, backup or command line, and in the environment of RecognitionService only; with accounts off not there either.
