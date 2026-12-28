@@ -48,6 +48,7 @@ All from the Checkme.API checkout; nothing needs root or system packages (.NET S
 | `scripts/stack.sh backup` | Online copy of the databases, of the pictures and of the households' inventories into `backups/<UTC time>/`, and of the key ring into `backups-keyring/<UTC time>.tar` (see Backup). |
 | `scripts/stack.sh restore DIR` | Restore from a backup folder (see Restore). |
 | `scripts/stack.sh first-household OWNER NAME [LIST]` | With accounts on: gives the inventory from before accounts, and a list, to a household (see Accounts). |
+| `scripts/stack.sh plans`, `plans set HOUSEHOLD PLAN` | With accounts on: lists the households and their plans, or gives one household a plan (see Plans). |
 | `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network; then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses a free port on `127.0.0.1` from which `scripts/smoke-clients.py` passes each connection on from another address of the node (`127.0.0.0/8`). The tests stand for many people; as one client they would use up `CHECKME_RATE_LIMIT`, which stays as it is for everybody. With a `BASE_URL` the browser goes there directly for the tests of the stack's setting and counts as one client, so with the default limits tests fail with `429`: of Checkme.API with accounts off, of signing in (30 calls a minute) with accounts on, where it must also be `CHECKME_PUBLIC_ORIGIN`. The tests come from the Check-me checkout's working tree. Each test runs in the setting it is meant for, whatever that of the stack is: for the tests of the other setting `smoke` starts a gateway on loopback in front of the same services, until the tests are done. With accounts off that one has accounts in a temporary database and no inventory, so the tests of a household's inventory are skipped; with accounts on all tests run, those of accounts through a second gateway on the same accounts, because the stack's own takes changes from its one address only. The lists the tests make stay in the databases, and with accounts on the accounts and households too. Needs `npm ci` done in the Check-me checkout. |
 
 The processes do not restart by themselves and do not survive a container restart: run `scripts/stack.sh start`
@@ -101,7 +102,7 @@ With `CHECKME_ACCOUNTS=test` these differ:
 | --- | --- |
 | InventoryService | `Parties__Folder=data/parties` instead of `ConnectionStrings__Inventory`, `Checkme__BaseUrl=http://127.0.0.1:CHECKME_PORT/`, `Intake__PollInterval` (`INVENTORY_POLL_INTERVAL`, 10 s) |
 | RecognitionService | also `Access__PartyManagers__0=inventory` |
-| Checkme.Gateway | also `Accounts__Enabled`, `Accounts__TestSignIn` and `Accounts__AllowInsecureHttp` `=true`, `Accounts__PublicOrigin` (`CHECKME_PUBLIC_ORIGIN`), `Accounts__InventoryApiKey` (`INVENTORY_API_KEY`), `ConnectionStrings__Accounts=Data Source=data/accounts.db` |
+| Checkme.Gateway | also `Accounts__Enabled`, `Accounts__TestSignIn` and `Accounts__AllowInsecureHttp` `=true`, `Accounts__PublicOrigin` (`CHECKME_PUBLIC_ORIGIN`), `Accounts__InventoryApiKey` (`INVENTORY_API_KEY`), `Accounts__DefaultPlan` (`CHECKME_DEFAULT_PLAN`, `free`), `ConnectionStrings__Accounts=Data Source=data/accounts.db` |
 
 All run with `ASPNETCORE_ENVIRONMENT=Production`. No CORS origin is configured: client and APIs share the origin.
 
@@ -171,6 +172,30 @@ and changes no stock, when the household has an inventory of its own, when anoth
 **Back to no accounts:** set `CHECKME_ACCOUNTS=off` and run `restart`. The stack then has `data/inventory.db` again, as it was
 before accounts, without what households did since. All lists are open again to anyone who has their ID, those for members only too.
 Nothing of the accounts is deleted; with `test` it is all there again.
+
+### Plans
+
+Every household has a plan, `free`, `paid` or `unlimited` ([accounts-v1.md](accounts-v1.md), "Plans"). The gateway tells
+InventoryService with every call; what a plan allows is decided there, not here. Members see their plan; only the operator changes it,
+with a command on this machine. It works while the stack runs and counts from the household's next call on:
+
+```
+$ scripts/stack.sh plans
+2 household(s); plan by default: free
+0b0f9a52-6a0e-4a39-8d0c-0d1f6f0f4c11  free (default)       Our home (owner: Ana)
+5d7c2b1e-90f4-4f0a-b7a3-2f7f0a6f3e02  unlimited            Shop (owner: Boris, Clara)
+
+$ scripts/stack.sh plans set 0b0f9a52-6a0e-4a39-8d0c-0d1f6f0f4c11 paid
+Household 0b0f9a52-6a0e-4a39-8d0c-0d1f6f0f4c11, Our home: the plan was free (default) and is now paid.
+```
+
+An unknown plan or household is refused with exit code 1 and changes nothing. The list shows names: do not paste it anywhere public.
+
+`(default)`: nobody has chosen a plan for the household, so it has that of `CHECKME_DEFAULT_PLAN` in `config/stack.env`, `free` without
+such a line. That goes for new households and for those from before there were plans; after changing the line run
+`scripts/stack.sh restart`. A household that was given a plan keeps it, whatever the line says.
+
+Without the script it is `Checkme.Gateway plans` with the environment variables the gateway itself runs with.
 
 ## Photo recognition
 

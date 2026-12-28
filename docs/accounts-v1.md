@@ -1,6 +1,6 @@
 # Accounts, households and shared documents - contract
 
-Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-094: the inventory per party, and deleting a party and an account; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)). Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
+Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-094: the inventory per party, and deleting a party and an account; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)); by CM-115: plans. Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
 
 Accounts live in the gateway: it signs people in, keeps the session, knows who belongs where, and forwards calls to the services behind it. The services never see a session and the browser never sees a service key.
 
@@ -11,13 +11,15 @@ With `Accounts:Enabled=false` (the default) nothing on this page exists and the 
 - **Account**: one person, known by provider and the provider's subject. For an OpenID Connect provider "provider" is the issuer in its ID token, not the name it has in our configuration. We store that pair and a display name. The first display name is the provider's `name`, cut to 60 characters; `New member` when there is none or when it holds an `@`. Later changes at the provider are not taken over. No password, no e-mail address, no provider token. Two providers are two accounts; they are never joined because an e-mail address matches.
 - **Party**: a household or a business; "household" in the app. An individual is a party of one. A person can belong to several.
 - **Document**: a list or a store of Checkme.API, registered to one party.
+- **Plan**: what a party may use of what the installation pays for, such as photo recognition with the installation's key: `free`, `paid` or `unlimited`. See "Plans".
 
 ## Types
 
 ```
 Me         { id: guid, displayName: string(1..60), parties: [{ id, name, role }] }
-Party      { id: guid, name: string(1..60), members: [{ accountId, displayName, role }] }
+Party      { id: guid, name: string(1..60), plan, members: [{ accountId, displayName, role }] }
 role       "owner" | "member"
+plan       "free" | "paid" | "unlimited"
 Invitation { id: guid, expiresAt: time, usesLeft: int }          // the token is shown once, when created
 Document   { id: guid, kind: "list" | "store", name: string(1..100), access: "members" | "link", feedsInventory: bool, ended: bool }
 ```
@@ -58,13 +60,20 @@ Tokens travel in a body, never in a path or a query, so they are in no log. The 
 | `/api/v2/lists/{id}/**`, `/api/v2/stores/{id}/**` | `access: members`: a session of a member, else `401` (`signed_out`) or `404`. `access: link`: anyone who has the ID, as today; no account needed. Ended, or registered as the other kind: `404`. Not registered (made before accounts): anyone who has the ID, as today. |
 | `POST /api/v2/lists`, `POST /api/v2/stores` | A session, and an `id` already registered to a party of the caller, as this kind and not ended; else `401` or `403` (`not_registered`). Only `id` and `name` of the body are forwarded; `400` and `413` as above. |
 | Any other path under `/api/v2` | `404`; so is a path in an unusual form (doubled or encoded slashes). |
-| `/parties/{p}/inventory/**` | A member, else `401` (`signed_out`) or `404`. The prefix is removed; the gateway adds the service key, `X-Party-Id`, `X-Member-Id` (the account) and `X-Member-Role` (`owner` or `member`). What follows the prefix begins with `/api/`, and each part has only letters, digits, `-`, `_` and `.`; anything else is a `404`. |
+| `/parties/{p}/inventory/**` | A member, else `401` (`signed_out`) or `404`. The prefix is removed; the gateway adds the service key, `X-Party-Id`, `X-Party-Plan` (`free`, `paid` or `unlimited`), `X-Member-Id` (the account) and `X-Member-Role` (`owner` or `member`). What follows the prefix begins with `/api/`, and each part has only letters, digits, `-`, `_` and `.`; anything else is a `404`. |
 | `/inventory/**` | `404` with accounts on, whatever else is configured for InventoryService in `ReverseProxy`. |
 
-- The gateway removes `X-Api-Key`, `X-Party-Id`, `X-Member-Id` and `X-Member-Role` from every incoming request before it adds its own, and never forwards the session cookie.
+- The gateway removes `X-Api-Key`, `X-Party-Id`, `X-Party-Plan`, `X-Member-Id` and `X-Member-Role` from every incoming request before it adds its own, and never forwards the session cookie.
 - A changing call that a session opens (`access: members`, creating, and the inventory) needs the `Origin` of rule 2: `403` (`bad_origin`). One to a list or store shared by link uses no session and needs none.
 - `/api/internal/**` of InventoryService is never forwarded.
 - An open event stream of a document whose access changed may live on until it reconnects: it carries version numbers only, and the read that follows is checked.
+
+## Plans
+
+- A party has the plan the operator chose for it. As long as none was chosen it has the one `Accounts:DefaultPlan` names, `free` when that is not set; so new parties and those from before there were plans have that one, and a change of the setting reaches all of them. Any other word there: the gateway does not start.
+- Every member reads the plan with the party. No call changes it: a `plan` in a body is ignored like any other unknown field, for owners too.
+- The operator lists the parties and changes the plan of one with a command on the machine, `Checkme.Gateway plans` ([local-stack.md](local-stack.md), "Plans"). A change counts from the next call on.
+- The gateway only says which plan it is. What a plan allows is decided by the services behind it. There are no prices and no payments.
 
 ## Rules
 
@@ -77,7 +86,7 @@ Tokens travel in a body, never in a path or a query, so they are in no log. The 
 
 ## What InventoryService gets
 
-With `Parties:Folder` set it serves many parties, each with a database file of its own, chosen by `X-Party-Id`. Without it, it is the single installation it is today. The gateway needs its key in `Accounts:InventoryApiKey`; without one the installation has no inventory: `/parties/{p}/inventory/**` is a `404` and nothing below is sent. The address is that of the cluster `inventory` in `ReverseProxy`.
+With `Parties:Folder` set it serves many parties, each with a database file of its own, chosen by `X-Party-Id`. Without it, it is the single installation it is today. The gateway needs its key in `Accounts:InventoryApiKey`; without one the installation has no inventory: `/parties/{p}/inventory/**` is a `404` and nothing below is sent. The address is that of the cluster `inventory` in `ReverseProxy`. The plan of a party comes with each forwarded call only (`X-Party-Plan`), not with the internal calls below.
 
 | Internal call (service key) | Result |
 | --- | --- |

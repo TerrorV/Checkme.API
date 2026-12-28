@@ -42,7 +42,7 @@ public enum MemberChange
 /// A person's own data and their parties. Every call takes the caller's account id and sees only the parties
 /// that account belongs to. Names must have passed <see cref="AccountNames.Normalize"/>.
 /// </summary>
-public sealed class PartyStore(AccountsDbContext db, TimeProvider clock)
+public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, TimeProvider clock)
 {
     /// <summary>Null when the account is gone.</summary>
     public async Task<Me?> GetMeAsync(Guid accountId, CancellationToken cancellationToken)
@@ -100,17 +100,23 @@ public sealed class PartyStore(AccountsDbContext db, TimeProvider clock)
     }
 
     /// <summary>What the account is in the party; null when there is no such party or it does not belong to it.</summary>
-    public Task<PartyRole?> FindRoleAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken) =>
-        db.RoleAsync(accountId, partyId, cancellationToken);
+    public async Task<Membership?> FindMembershipAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken)
+    {
+        var found = await db.Members
+            .Where(m => m.PartyId == partyId && m.AccountId == accountId)
+            .Join(db.Parties, m => m.PartyId, p => p.Id, (m, p) => new { m.Role, p.Plan })
+            .SingleOrDefaultAsync(cancellationToken);
+        return found is null ? null : new Membership(found.Role, found.Plan ?? defaultPlan.Plan);
+    }
 
     /// <summary>Null when there is no such party or the caller is no member of it.</summary>
     public async Task<Party?> GetAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken)
     {
-        var name = await db.Parties
+        var party = await db.Parties
             .Where(p => p.Id == partyId && db.Members.Any(m => m.PartyId == partyId && m.AccountId == accountId))
-            .Select(p => p.Name)
+            .Select(p => new { p.Name, p.Plan })
             .SingleOrDefaultAsync(cancellationToken);
-        if (name is null)
+        if (party is null)
         {
             return null;
         }
@@ -121,7 +127,7 @@ public sealed class PartyStore(AccountsDbContext db, TimeProvider clock)
             .OrderBy(m => m.JoinedAt).ThenBy(m => m.Id)
             .Select(m => new Member(m.Id, m.DisplayName, m.Role))
             .ToListAsync(cancellationToken);
-        return new Party(partyId, name, members);
+        return new Party(partyId, party.Name, party.Plan ?? defaultPlan.Plan, members);
     }
 
     public async Task<PartyAccess> RenameAsync(

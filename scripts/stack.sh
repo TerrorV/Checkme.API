@@ -14,6 +14,8 @@
 #   scripts/stack.sh smoke [BASE_URL]   Check-me's Playwright e2e test (CM-037) against the running stack
 #   scripts/stack.sh first-household OWNER NAME [LIST]
 #                                       accounts on: give the inventory from before accounts, and a list, to a household
+#   scripts/stack.sh plans [set HOUSEHOLD PLAN]
+#                                       accounts on: list the households and their plans, or give one a plan
 #
 # Accounts with test sign-in (docs/accounts-v1.md) are on with CHECKME_ACCOUNTS=test, off without.
 # The client is built for the brand CHECKME_BRAND (a folder brand/<name>/ in Check-me; default domako).
@@ -78,6 +80,8 @@ load_config() {
   BACKUP_KEEP="${BACKUP_KEEP:-14}"
   CHECKME_ACCOUNTS="${CHECKME_ACCOUNTS:-off}"
   [[ "$CHECKME_ACCOUNTS" == off || "$CHECKME_ACCOUNTS" == test ]] || die "CHECKME_ACCOUNTS must be off or test, not $CHECKME_ACCOUNTS"
+  CHECKME_DEFAULT_PLAN="${CHECKME_DEFAULT_PLAN:-free}"
+  [[ "$CHECKME_DEFAULT_PLAN" =~ ^(free|paid|unlimited)$ ]] || die "CHECKME_DEFAULT_PLAN must be free, paid or unlimited, not $CHECKME_DEFAULT_PLAN"
   CHECKME_PUBLIC_ORIGIN="${CHECKME_PUBLIC_ORIGIN:-http://$(hostname_for_urls):$STACK_PORT}"
   INVENTORY_POLL_INTERVAL="${INVENTORY_POLL_INTERVAL:-00:00:10}"
   CHECKME_BRAND="${CHECKME_BRAND:-domako}"
@@ -255,14 +259,18 @@ launch() { # service workdir command [args...]; environment comes from the calle
   die "$service did not start (log: $logs/$service.log)"
 }
 
+export_accounts() { # origin accounts.db; the settings of a gateway with accounts, for whoever starts it from this shell
+  export Accounts__Enabled=true Accounts__TestSignIn=true Accounts__AllowInsecureHttp=true Accounts__PublicOrigin="$1"
+  export ConnectionStrings__Accounts="Data Source=$2" Accounts__DefaultPlan="$CHECKME_DEFAULT_PLAN"
+}
+
 launch_gateway() { # service bind port off|test [origin accounts.db [sign-in calls a minute]]
   (
     export ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://$2:$3" Gateway__ClientRoot="$stack/app/client"
     export ReverseProxy__Clusters__checkme__Destinations__local__Address="http://127.0.0.1:$CHECKME_PORT/"
     export ReverseProxy__Clusters__inventory__Destinations__local__Address="http://127.0.0.1:$INVENTORY_PORT/"
     if [[ "$4" == test ]]; then
-      export Accounts__Enabled=true Accounts__TestSignIn=true Accounts__AllowInsecureHttp=true Accounts__PublicOrigin="$5"
-      export ConnectionStrings__Accounts="Data Source=$6"
+      export_accounts "$5" "$6"
       # Without the key this gateway has no inventory: with accounts off InventoryService has the one inventory, not a household's.
       [[ "$CHECKME_ACCOUNTS" == off ]] || export Accounts__InventoryApiKey="$INVENTORY_API_KEY"
       [[ -z "${7:-}" ]] || export Accounts__RateLimit__PermitLimit="$7"
@@ -614,6 +622,21 @@ cmd_first_household() {
   fi
 }
 
+# ---- plans ----
+
+cmd_plans() {
+  load_config
+  local gateway="$stack/app/gateway"
+  [[ "$CHECKME_ACCOUNTS" == test ]] || die "accounts are off: set CHECKME_ACCOUNTS=test in $config/stack.env first"
+  # An older gateway would not know the command and start as a server.
+  grep -qs PartyPlan "$gateway/Checkme.Accounts.dll" || die "the build in $stack/app is from before CM-115 and has no plans: run scripts/stack.sh up"
+  (
+    export ASPNETCORE_ENVIRONMENT=Production
+    export_accounts "$CHECKME_PUBLIC_ORIGIN" "$data/accounts.db"
+    "$gateway/Checkme.Gateway" plans "$@"
+  )
+}
+
 # ---- smoke ----
 
 check_routes() { # origin; how the inventory is reached differs with accounts
@@ -742,5 +765,6 @@ case "${1:-}" in
   restore) shift; cmd_restore "$@" ;;
   smoke) shift; cmd_smoke "$@" ;;
   first-household) shift; cmd_first_household "$@" ;;
-  *) sed -n '2,21p' "$0" >&2; exit 2 ;;
+  plans) shift; cmd_plans "$@" ;;
+  *) sed -n '2,23p' "$0" >&2; exit 2 ;;
 esac

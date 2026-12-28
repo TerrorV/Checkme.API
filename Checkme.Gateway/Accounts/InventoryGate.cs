@@ -6,8 +6,8 @@ namespace Checkme.Gateway.Accounts;
 
 /// <summary>
 /// Forwards <c>/parties/{p}/inventory/**</c> to InventoryService for the members of the party (accounts-v1.md,
-/// "Forwarded calls"). InventoryService believes whoever has its key, so the party, the member and the role are the
-/// ones checked here, and the path is written anew from the segments read here.
+/// "Forwarded calls"). InventoryService believes whoever has its key, so the party, its plan, the member and the role
+/// are the ones found here, and the path is written anew from the segments read here.
 /// </summary>
 internal static class InventoryGate
 {
@@ -18,6 +18,7 @@ internal static class InventoryGate
     private const string PartyHeader = "X-Party-Id";
     private const string MemberHeader = "X-Member-Id";
     private const string RoleHeader = "X-Member-Role";
+    private const string PlanHeader = "X-Party-Plan";
 
     /// <summary>The only way to InventoryService with accounts on.</summary>
     public static readonly RouteConfig Route = new()
@@ -36,6 +37,7 @@ internal static class InventoryGate
         headers.Remove(PartyHeader);
         headers.Remove(MemberHeader);
         headers.Remove(RoleHeader);
+        headers.Remove(PlanHeader);
 
         // By the route chosen and not by the path, so that no spelling and no other configured route gets past this.
         var route = context.GetEndpoint()?.Metadata.GetMetadata<RouteModel>()?.Config;
@@ -84,7 +86,7 @@ internal static class InventoryGate
         }
 
         var parties = context.RequestServices.GetRequiredService<PartyStore>();
-        if (await parties.FindRoleAsync(session.AccountId, partyId, context.RequestAborted) is not { } role)
+        if (await parties.FindMembershipAsync(session.AccountId, partyId, context.RequestAborted) is not { } membership)
         {
             return AccountProblems.NotFound();
         }
@@ -93,7 +95,8 @@ internal static class InventoryGate
         headers[KeyHeader] = context.RequestServices.GetRequiredService<AccountsSettings>().InventoryApiKey;
         headers[PartyHeader] = partyId.ToString();
         headers[MemberHeader] = session.AccountId.ToString();
-        headers[RoleHeader] = role == PartyRole.Owner ? "owner" : "member";
+        headers[RoleHeader] = membership.Role == PartyRole.Owner ? "owner" : "member";
+        headers[PlanHeader] = PlanNames.Of(membership.Plan);
         return null;
     }
 

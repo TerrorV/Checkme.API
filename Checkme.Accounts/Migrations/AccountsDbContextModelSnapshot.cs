@@ -202,6 +202,11 @@ namespace Checkme.Accounts.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("name");
 
+                    b.Property<string>("Plan")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plan");
+
                     b.HasKey("Id");
 
                     b.ToTable("parties", (string)null);

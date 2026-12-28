@@ -13,6 +13,51 @@ public enum PartyRole
     Owner,
 }
 
+/// <summary>
+/// What a party may use of what the installation pays for. The services behind the gateway decide what each plan allows.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PartyPlan>))]
+public enum PartyPlan
+{
+    [JsonStringEnumMemberName("free")]
+    Free,
+
+    [JsonStringEnumMemberName("paid")]
+    Paid,
+
+    [JsonStringEnumMemberName("unlimited")]
+    Unlimited,
+}
+
+/// <summary>The plans as they are written in configuration, on the command line, in JSON and in <c>X-Party-Plan</c>.</summary>
+public static class PlanNames
+{
+    public const string All = "free, paid or unlimited";
+
+    /// <summary>Null for anything but the three words; the enum's own parser would also take numbers.</summary>
+    public static PartyPlan? Parse(string? name) => name switch
+    {
+        "free" => PartyPlan.Free,
+        "paid" => PartyPlan.Paid,
+        "unlimited" => PartyPlan.Unlimited,
+        _ => null,
+    };
+
+    public static string Of(PartyPlan plan) => plan switch
+    {
+        PartyPlan.Free => "free",
+        PartyPlan.Paid => "paid",
+        PartyPlan.Unlimited => "unlimited",
+        _ => throw new ArgumentOutOfRangeException(nameof(plan), plan, null),
+    };
+}
+
+/// <summary>The plan of every party for which the operator has not chosen one.</summary>
+public sealed record DefaultPlan(PartyPlan Plan);
+
+/// <summary>What the caller is in a party, and the party's plan.</summary>
+public sealed record Membership(PartyRole Role, PartyPlan Plan);
+
 /// <summary>The signed-in person and the parties they belong to.</summary>
 public sealed record Me(Guid Id, string DisplayName, IReadOnlyList<MyParty> Parties);
 
@@ -20,7 +65,7 @@ public sealed record Me(Guid Id, string DisplayName, IReadOnlyList<MyParty> Part
 public sealed record MyParty(Guid Id, string Name, PartyRole Role);
 
 /// <summary>A household or a business.</summary>
-public sealed record Party(Guid Id, string Name, IReadOnlyList<Member> Members);
+public sealed record Party(Guid Id, string Name, PartyPlan Plan, IReadOnlyList<Member> Members);
 
 public sealed record Member(Guid AccountId, string DisplayName, PartyRole Role);
 

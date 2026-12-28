@@ -7,8 +7,11 @@ namespace Checkme.Accounts;
 public static class ServiceCollectionExtensions
 {
     /// <summary>Registers the accounts database and the stores on top of it.</summary>
-    public static IServiceCollection AddAccountsSqlite(this IServiceCollection services, string connectionString)
+    /// <param name="defaultPlan">The plan of parties for which the operator has not chosen one.</param>
+    public static IServiceCollection AddAccountsSqlite(
+        this IServiceCollection services, string connectionString, PartyPlan defaultPlan)
     {
+        services.AddSingleton(new DefaultPlan(defaultPlan));
         services.AddDbContext<AccountsDbContext>(options => options.UseSqlite(connectionString));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<SessionStore>();
@@ -16,6 +19,7 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<InvitationStore>();
         services.TryAddScoped<DocumentStore>();
         services.TryAddScoped<InventoryStore>();
+        services.TryAddScoped<PlanStore>();
         return services;
     }
 

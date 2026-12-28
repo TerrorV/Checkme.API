@@ -15,7 +15,7 @@ public static partial class AccountsSetup
     {
         services.AddSingleton(settings);
         services.AddSingleton<SessionCookie>();
-        services.AddAccountsSqlite(settings.ConnectionString);
+        services.AddAccountsSqlite(settings.ConnectionString, settings.DefaultPlan);
         services.AddProviderSignIn(settings);
         services.AddRateLimiter(limiter =>
         {

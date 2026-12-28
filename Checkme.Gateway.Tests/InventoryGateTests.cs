@@ -10,7 +10,7 @@ namespace Checkme.Gateway.Tests;
 public sealed class InventoryGateTests : IAsyncLifetime
 {
     private const string Key = "the-key-of-the-inventory-service";
-    private static readonly string[] Trusted = ["X-Api-Key", "X-Party-Id", "X-Member-Id", "X-Member-Role"];
+    private static readonly string[] Trusted = ["X-Api-Key", "X-Party-Id", "X-Member-Id", "X-Member-Role", "X-Party-Plan"];
 
     private FakeService _checkme = null!;
     private FakeService _inventory = null!;
@@ -52,7 +52,7 @@ public sealed class InventoryGateTests : IAsyncLifetime
                 Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
                 var call = Forwarded()[^1];
                 Assert.Equal($"{method} /api/Items {{}}", call.ToString());
-                Assert.Equal([Key, party.Split('/')[^1], await Id(browser), role], Trusted.Select(name => call.Headers[name]));
+                Assert.Equal([Key, party.Split('/')[^1], await Id(browser), role, "free"], Trusted.Select(name => call.Headers[name]));
                 Assert.DoesNotContain("Cookie", call.Headers.Keys);
             }
         }
@@ -120,7 +120,7 @@ public sealed class InventoryGateTests : IAsyncLifetime
         }
 
         var call = Assert.Single(Forwarded());
-        Assert.Equal([Key, theirs.Split('/')[^1], await Id(anna), "member"], Trusted.Select(name => call.Headers[name]));
+        Assert.Equal([Key, theirs.Split('/')[^1], await Id(anna), "member", "free"], Trusted.Select(name => call.Headers[name]));
         Assert.Equal(3, _checkme.Calls.Count);
         Assert.All(_checkme.Calls, other => Assert.Empty(other.Headers.Keys.Intersect(Trusted, StringComparer.OrdinalIgnoreCase)));
     }

@@ -7,12 +7,19 @@ using Checkme.Gateway.Accounts;
 //   /inventory/**                     -> InventoryService (the /inventory prefix is removed)
 // With accounts on, /inventory is closed and /parties/{p}/inventory/** leads there instead (InventoryGate).
 // The APIs listen on loopback only; the gateway is the one process bound to the network.
+//
+// CM-115: `Checkme.Gateway plans ...` is the operator's command for the plans of households and starts no server.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
     // appsettings*.json are read from the application folder, so the gateway starts from any directory.
     ContentRootPath = AppContext.BaseDirectory,
 });
+
+if (args is [PlanCommand.Name, .. var planArgs])
+{
+    return await PlanCommand.RunAsync(planArgs, builder.Configuration, Console.Out, Console.Error);
+}
 
 var proxy = builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
 
@@ -49,6 +56,7 @@ app.MapReverseProxy();
 app.MapFallback(client.Fallback);
 
 await app.RunAsync();
+return 0;
 
 // Exposes the entry point to WebApplicationFactory in Checkme.Gateway.Tests.
 public partial class Program;

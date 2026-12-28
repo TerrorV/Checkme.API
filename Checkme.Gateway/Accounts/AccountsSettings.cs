@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Checkme.Accounts;
 
 namespace Checkme.Gateway.Accounts;
 
@@ -52,6 +53,9 @@ public sealed partial class AccountsSettings
     /// </summary>
     public required string? InventoryApiKey { get; init; }
 
+    /// <summary>The plan of parties for which the operator has not chosen one (<see cref="PlanCommand"/>).</summary>
+    public required PartyPlan DefaultPlan { get; init; }
+
     /// <summary>Sign-in and invitation calls (together) one address may make per <see cref="RateLimitWindow"/>.</summary>
     public required int RateLimitPermits { get; init; }
 
@@ -102,10 +106,16 @@ public sealed partial class AccountsSettings
             Providers = providers,
             ConnectionString = connectionString,
             InventoryApiKey = ReadInventoryApiKey(section["InventoryApiKey"]),
+            DefaultPlan = ReadDefaultPlan(section["DefaultPlan"]),
             RateLimitPermits = permits,
             RateLimitWindow = window,
         };
     }
+
+    private static PartyPlan ReadDefaultPlan(string? configured) =>
+        string.IsNullOrWhiteSpace(configured)
+            ? PartyPlan.Free
+            : PlanNames.Parse(configured.Trim()) ?? throw Refused($"Accounts:DefaultPlan must be {PlanNames.All}.");
 
     private static string? ReadInventoryApiKey(string? configured)
     {

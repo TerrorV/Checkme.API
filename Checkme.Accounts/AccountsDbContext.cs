@@ -42,6 +42,9 @@ public sealed class PartyRow
     public string Name { get; set; } = "";
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>The plan the operator chose; null while the party has <see cref="DefaultPlan"/>.</summary>
+    public PartyPlan? Plan { get; set; }
 }
 
 /// <summary>Table <c>members</c>: who belongs to which party.</summary>
@@ -183,6 +186,7 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             e.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(r => r.Name).HasColumnName("name").HasMaxLength(AccountNames.MaxLength);
             e.Property(r => r.CreatedAt).HasColumnName("created_at");
+            e.Property(r => r.Plan).HasColumnName("plan").HasConversion<string>().HasMaxLength(16);
         });
 
         modelBuilder.Entity<MemberRow>(e =>
