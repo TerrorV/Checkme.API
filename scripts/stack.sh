@@ -255,15 +255,17 @@ launch() { # service workdir command [args...]; environment comes from the calle
   die "$service did not start (log: $logs/$service.log)"
 }
 
-launch_gateway() { # service bind port origin [sign-in calls a minute]
+launch_gateway() { # service bind port off|test [origin accounts.db [sign-in calls a minute]]
   (
     export ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://$2:$3" Gateway__ClientRoot="$stack/app/client"
     export ReverseProxy__Clusters__checkme__Destinations__local__Address="http://127.0.0.1:$CHECKME_PORT/"
     export ReverseProxy__Clusters__inventory__Destinations__local__Address="http://127.0.0.1:$INVENTORY_PORT/"
-    if [[ "$CHECKME_ACCOUNTS" == test ]]; then
-      export Accounts__Enabled=true Accounts__TestSignIn=true Accounts__AllowInsecureHttp=true Accounts__PublicOrigin="$4"
-      export Accounts__InventoryApiKey="$INVENTORY_API_KEY" ConnectionStrings__Accounts="Data Source=$data/accounts.db"
-      [[ -z "${5:-}" ]] || export Accounts__RateLimit__PermitLimit="$5"
+    if [[ "$4" == test ]]; then
+      export Accounts__Enabled=true Accounts__TestSignIn=true Accounts__AllowInsecureHttp=true Accounts__PublicOrigin="$5"
+      export ConnectionStrings__Accounts="Data Source=$6"
+      # Without the key this gateway has no inventory: with accounts off InventoryService has the one inventory, not a household's.
+      [[ "$CHECKME_ACCOUNTS" == off ]] || export Accounts__InventoryApiKey="$INVENTORY_API_KEY"
+      [[ -z "${7:-}" ]] || export Accounts__RateLimit__PermitLimit="$7"
     fi
     launch "$1" "$stack/app/gateway" "$stack/app/gateway/Checkme.Gateway"
   )
@@ -341,7 +343,7 @@ cmd_start() {
   wait_until inventory "http://127.0.0.1:$INVENTORY_PORT/api/Items" '[1-5][0-9][0-9]' inventory
 
   say "start gateway on $STACK_BIND:$STACK_PORT, accounts: $CHECKME_ACCOUNTS"
-  launch_gateway gateway "$STACK_BIND" "$STACK_PORT" "$CHECKME_PUBLIC_ORIGIN"
+  launch_gateway gateway "$STACK_BIND" "$STACK_PORT" "$CHECKME_ACCOUNTS" "$CHECKME_PUBLIC_ORIGIN" "$data/accounts.db"
   local local_url="http://127.0.0.1:$STACK_PORT"
   wait_until gateway "$local_url/gateway/health" 200 gateway
   wait_until gateway "$local_url/health" 200 gateway
@@ -649,24 +651,37 @@ check_recognition() { # origin; the app is told what RecognitionService says, an
   echo "photo recognition: OK (${told:-each household has its own answer})"
 }
 
+smoke_accounts="$run/smoke-accounts" # with accounts off, the accounts the tests make, until they are done
+
 stop_smoke_helpers() {
   local s pid
-  for s in smoke-clients smoke-gateway; do
+  for s in smoke-clients smoke-clients-other smoke-gateway smoke-gateway-other; do
     pid="$(pid_of "$s")" || continue
     kill -TERM "$pid" 2>/dev/null || true
+    for _ in $(seq 1 50); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
     rm -f "$run/$s.pid"
   done
+  rm -rf -- "$smoke_accounts"
 }
 
-unused_ports() { # two free ports on loopback
-  python3 -c 'import socket; s=[socket.create_server(("127.0.0.1", 0)) for _ in range(2)]; print(*[x.getsockname()[1] for x in s])'
+unused_ports() { # number; so many free ports on loopback
+  python3 -c 'import socket,sys; s=[socket.create_server(("127.0.0.1", 0)) for _ in range(int(sys.argv[1]))]; print(*[x.getsockname()[1] for x in s])' "$1"
+}
+
+smoke_clients() { # service port gateway-port; as one client the tests would use up CHECKME_RATE_LIMIT, which stays as it is
+  launch "$1" "$run" python3 "$repo/scripts/smoke-clients.py" "$2" "$3"
+  wait_until "$1" "http://127.0.0.1:$2/health" 200 "$1"
 }
 
 cmd_smoke() {
   load_config
   # The browser runs on this node and uses loopback: the camera and the service worker, which the tests need,
   # work on plain HTTP only there. The network origin gets the route checks.
-  local base="${1:-http://127.0.0.1:$STACK_PORT}" client brand port spare gateway_port="$STACK_PORT" tests
+  local base="${1:-http://127.0.0.1:$STACK_PORT}" client brand port gateway_port other_port other_gateway_port
+  local other web accounts inventory
   client="$(cd "$CHECKME_CLIENT_DIR" && pwd)"
   [[ -d "$client/node_modules/@playwright/test" ]] || die "$client has no node_modules: run npm ci there first"
 
@@ -678,34 +693,41 @@ cmd_smoke() {
   check_routes "$base"
   check_recognition "$base"
 
-  # The test is read from the Check-me checkout (its working tree) and run with its installed Playwright. Those that
-  # sign in need accounts, and the others make lists without an account, which works only with accounts off.
+  # Each test chooses its address itself: one without accounts or one with, and a file can have tests of both kinds. So the
+  # stack answers at one, and for the other a gateway in the other setting runs on the same services until the tests are done.
+  stop_smoke_helpers # those of a run that was killed
+  trap stop_smoke_helpers EXIT
+  read -r port gateway_port other_port other_gateway_port < <(unused_ports 4)
+  other="http://127.0.0.1:$other_port"
   if [[ "$CHECKME_ACCOUNTS" == test ]]; then
-    mapfile -t tests < <(grep -l accountPages "$client"/e2e/*.e2e.ts)
-  else
-    mapfile -t tests < <(grep -L accountPages "$client"/e2e/*.e2e.ts)
-  fi
-  [[ ${#tests[@]} -gt 0 ]] || die "$client/e2e has no tests for accounts=$CHECKME_ACCOUNTS"
-
-  if [[ -z "${1:-}" ]]; then
-    trap stop_smoke_helpers EXIT
-    read -r port spare < <(unused_ports)
-    base="http://127.0.0.1:$port"
-    if [[ "$CHECKME_ACCOUNTS" == test ]]; then
-      # The gateway takes changes from its one origin only: a second one for the browser's, on the same data and services.
-      gateway_port="$spare"
-      launch_gateway smoke-gateway 127.0.0.1 "$gateway_port" "$base" 100000
+    if [[ -z "${1:-}" ]]; then
+      # The gateway takes changes from its one origin only: a second one for the browser's, on the same accounts.
+      base="http://127.0.0.1:$port"
+      launch_gateway smoke-gateway 127.0.0.1 "$gateway_port" test "$base" "$data/accounts.db" 100000
       wait_until smoke-gateway "http://127.0.0.1:$gateway_port/health" 200 smoke-gateway
-      say "a second gateway for the browser on 127.0.0.1:$gateway_port, until the tests are done"
+      smoke_clients smoke-clients "$port" "$gateway_port"
     fi
-    # As one client the tests would use up CHECKME_RATE_LIMIT, which stays as it is.
-    launch smoke-clients "$run" python3 "$repo/scripts/smoke-clients.py" "$port" "$gateway_port"
-    wait_until smoke-clients "$base/health" 200 smoke-clients
-    say "the browser uses $base, which reaches the gateway from many addresses, until the tests are done"
+    launch_gateway smoke-gateway-other 127.0.0.1 "$other_gateway_port" off
+    web="$other" accounts="$base" inventory=1
+  else
+    if [[ -z "${1:-}" ]]; then
+      base="http://127.0.0.1:$port"
+      smoke_clients smoke-clients "$port" "$STACK_PORT"
+    fi
+    mkdir -m 700 "$smoke_accounts"
+    launch_gateway smoke-gateway-other 127.0.0.1 "$other_gateway_port" test "$other" "$smoke_accounts/accounts.db" 100000
+    web="$base" accounts="$other" inventory="" # there is no household's inventory to test
   fi
-  BRAND="$brand" CHECKME_E2E_BASE_URL="$base" CHECKME_E2E_ACCOUNTS_URL="$base" CHECKME_E2E_INVENTORY=1 \
+  wait_until smoke-gateway-other "http://127.0.0.1:$other_gateway_port/health" 200 smoke-gateway-other
+  smoke_clients smoke-clients-other "$other_port" "$other_gateway_port"
+  ! has_accounts "$web" || die "$web has accounts; the tests without accounts cannot run there"
+  has_accounts "$accounts" || die "$accounts has no accounts; the tests of accounts cannot run there"
+  say "tests without accounts use $web, tests of accounts $accounts, until the tests are done"
+
+  # The tests are read from the Check-me checkout (its working tree) and run with its installed Playwright.
+  BRAND="$brand" CHECKME_E2E_BASE_URL="$web" CHECKME_E2E_ACCOUNTS_URL="$accounts" CHECKME_E2E_INVENTORY="$inventory" \
     CHECKME_E2E_OUTPUT_DIR="$stack/smoke-results" \
-    node "$client/node_modules/@playwright/test/cli.js" test --config "$client/playwright.config.ts" "${tests[@]}"
+    node "$client/node_modules/@playwright/test/cli.js" test --config "$client/playwright.config.ts"
   say "smoke: OK"
 }
 
