@@ -58,6 +58,6 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Working assumption: PLAN D23.
 
 ## Q-11 Included photo recognition (PLAN D25, RecognitionService R13)
-- Status: OPEN, does not block the work. Owner 2026-12-28: "id like to have the option to use inhouse key(we will be billing them for some service anyway)".
-- Question: is it included for everyone or part of a paid plan, and how many photos a month?
-- Working assumption: included for every household where the installation offers it, 100 photos a month each, with a cap on the total. There are no plans or payments in the app yet; usage is recorded per household so it can be billed later. Before sign-up is open to the public, the allowance has to depend on a plan or an approval, otherwise anyone can create households to use it.
+- Status: MOSTLY ANSWERED 2026-12-28. Owner: "id like to have the option to use inhouse key(we will be billing them for some service anyway)"; "It should be part of the paid option but perhaps a free limited (10images etc) service can be provided. For testing all accounts should be unlimited".
+- Still open, does not block the work: how many photos the paid plan has, and what it costs.
+- Working assumption: the 10 free photos are per month and household; paid 100 a month. Before sign-up is open to the public: a household is free to create, so one person could collect many free allowances; count per account or limit new households then.
