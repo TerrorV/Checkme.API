@@ -19,6 +19,7 @@
 #
 # Accounts with test sign-in (docs/accounts-v1.md) are on with CHECKME_ACCOUNTS=test, off without. With them,
 # RECOGNITION_INCLUDED=on lets households recognise photos with the key in config/included.key.
+# PRODUCT_LOOKUP=on, with or without accounts, asks Open Food Facts what an unknown barcode is.
 # The client is built for the brand CHECKME_BRAND (a folder brand/<name>/ in Check-me; default domako).
 # Stack folder: $CHECKME_STACK_DIR (default ~/checkme-stack). Settings: $CHECKME_STACK_DIR/config/stack.env,
 # created from deploy/local/stack.env.sample. Nothing here talks to production.
@@ -96,6 +97,9 @@ load_config() {
   RECOGNITION_PAID_PHOTOS="${RECOGNITION_PAID_PHOTOS:-100}"
   RECOGNITION_TOTAL_PHOTOS="${RECOGNITION_TOTAL_PHOTOS:-5000}"
   RECOGNITION_TOTAL_COST="${RECOGNITION_TOTAL_COST:-20}"
+  PRODUCT_LOOKUP="${PRODUCT_LOOKUP:-off}"
+  PRODUCT_LOOKUP_CONTACT="${PRODUCT_LOOKUP_CONTACT:-}"
+  check_product_lookup
   CHECKME_PUBLIC_ORIGIN="${CHECKME_PUBLIC_ORIGIN:-http://$(hostname_for_urls):$STACK_PORT}"
   INVENTORY_POLL_INTERVAL="${INVENTORY_POLL_INTERVAL:-00:00:10}"
   CHECKME_BRAND="${CHECKME_BRAND:-domako}"
@@ -110,6 +114,13 @@ load_config() {
   for name in INVENTORY_API_KEY RECOGNITION_SERVICE_KEY RECOGNITION_ADMIN_KEY; do
     [[ -n "${!name:-}" ]] || die "$name is empty in $config/secrets.env"
   done
+}
+
+check_product_lookup() { # InventoryService would not start with a contact that cannot be sent in a header
+  local LC_ALL=C
+  [[ "$PRODUCT_LOOKUP" == off || "$PRODUCT_LOOKUP" == on ]] || die "PRODUCT_LOOKUP must be off or on, not $PRODUCT_LOOKUP"
+  [[ "$PRODUCT_LOOKUP_CONTACT" =~ ^[A-Za-z0-9@:/._+~%?=#-]*$ ]] \
+    || die "PRODUCT_LOOKUP_CONTACT must be the address of a role mailbox or of a project page, without spaces or quotes"
 }
 
 pid_of() { # service -> pid if running
@@ -417,6 +428,7 @@ cmd_start() {
     export ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://127.0.0.1:$INVENTORY_PORT"
     export Branding__ProductName="${INVENTORY_PRODUCT_NAME:-$product_name}" Access__ApiKey="$INVENTORY_API_KEY"
     export Recognition__ServiceUrl="http://127.0.0.1:$RECOGNITION_PORT" Recognition__ServiceKey="$RECOGNITION_SERVICE_KEY"
+    export ProductLookup__Enabled="$([[ "$PRODUCT_LOOKUP" == on ]] && echo true || echo false)" ProductLookup__Contact="$PRODUCT_LOOKUP_CONTACT"
     if [[ "$CHECKME_ACCOUNTS" == test ]]; then
       # A database per household; inventory.db is not touched and is there again with accounts off.
       export Parties__Folder="$parties" Checkme__BaseUrl="http://127.0.0.1:$CHECKME_PORT/" Intake__PollInterval="$INVENTORY_POLL_INTERVAL"
@@ -479,6 +491,13 @@ recognition_status() { # [household]; RecognitionService's own answer: {"ready":
   recognition_get /v1/status "X-Api-Key: $RECOGNITION_SERVICE_KEY" ${1:+"X-Party-Id: $1" "X-Party-Plan: $CHECKME_DEFAULT_PLAN"}
 }
 
+lookup_status() { # what the running InventoryService was started with; its environment has keys, so only this one line is looked for
+  local pid running=on
+  pid="$(pid_of inventory)" || { echo "$PRODUCT_LOOKUP in stack.env, inventory is stopped"; return; }
+  grep -qszx 'ProductLookup__Enabled=true' "/proc/$pid/environ" || { [[ $? == 1 ]] && running=off || running=unknown; }
+  echo "$running$([[ "$running" == "$PRODUCT_LOOKUP" ]] || echo ", but $PRODUCT_LOOKUP in stack.env: run scripts/stack.sh restart")"
+}
+
 nobody="00000000-0000-4000-8000-000000000000" # stands for a household that has just been made
 
 cmd_status() {
@@ -505,6 +524,7 @@ cmd_status() {
   fi
   echo "recognition http://127.0.0.1:$RECOGNITION_PORT/health (this machine only): $(http_code "http://127.0.0.1:$RECOGNITION_PORT/health")"
   echo "photo recognition${household:+ of a new household}: $(recognition_status "$household")"
+  echo "barcode lookup in Open Food Facts: $(lookup_status)"
   echo "origin: http://$(hostname_for_urls):$STACK_PORT  data: $data  logs: $logs"
   echo "inventory API key: $config/secrets.env (INVENTORY_API_KEY)"
   echo "admin key of photo recognition: $config/secrets.env (RECOGNITION_ADMIN_KEY)"
@@ -773,6 +793,19 @@ check_recognition() { # origin; the app is told what RecognitionService says, an
   echo "photo recognition: OK ($told)"
 }
 
+check_lookup() { # the app is told whether barcodes are looked up; Open Food Facts is not asked anything here
+  local url="http://127.0.0.1:$INVENTORY_PORT" key="X-Api-Key: $INVENTORY_API_KEY" told want=False
+  [[ "$PRODUCT_LOOKUP" == off ]] || want=True
+  # With accounts on, as the gateway asks for a household; one that does not exist gets a file by that, which is deleted again.
+  told="$(curl -sf -m 5 -H @<(printf '%s\nX-Party-Id: %s\n' "$key" "$nobody") "$url/api/capabilities" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["productLookup"])' 2>/dev/null)" || die "$url/api/capabilities does not answer"
+  if [[ "$CHECKME_ACCOUNTS" == test ]]; then
+    [[ "$(http_code -X DELETE -H @<(printf '%s\n' "$key") "$url/api/internal/parties/$nobody")" == 204 ]] || die "the inventory of the household $nobody could not be deleted"
+  fi
+  [[ "$told" == "$want" ]] || die "capabilities.productLookup is $told, but PRODUCT_LOOKUP=$PRODUCT_LOOKUP: run scripts/stack.sh restart"
+  echo "barcode lookup: OK (capabilities.productLookup: $told)"
+}
+
 smoke_accounts="$run/smoke-accounts" # with accounts off, the accounts the tests make, until they are done
 
 stop_smoke_helpers() {
@@ -814,6 +847,7 @@ cmd_smoke() {
   [[ -n "${1:-}" ]] || check_routes "http://$(hostname_for_urls):$STACK_PORT"
   check_routes "$base"
   check_recognition "$base"
+  check_lookup
 
   # Each test chooses its address itself: one without accounts or one with, and a file can have tests of both kinds. So the
   # stack answers at one, and for the other a gateway in the other setting runs on the same services until the tests are done.
@@ -865,5 +899,5 @@ case "${1:-}" in
   smoke) shift; cmd_smoke "$@" ;;
   first-household) shift; cmd_first_household "$@" ;;
   plans) shift; cmd_plans "$@" ;;
-  *) sed -n '2,24p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,25p' "$0" >&2; exit 2 ;;
 esac

@@ -89,6 +89,24 @@ engine's `Models` in `config/recognition.json`, `restart` says so and leaves the
 `deploy` has stopped it by then. The key is not printed or logged, only RecognitionService gets it, and the backups leave the file out.
 An API key entered earlier with the admin key wins over the file; `start` warns.
 
+## Barcode lookup
+
+Off by default. With it InventoryService asks Open Food Facts what a barcode is that no item has. The owner said yes to it for this phone
+(2026-12-29). In Termux:
+
+```
+echo PRODUCT_LOOKUP=on >>~/checkme-stack/config/stack.env
+~/checkme-stack/phone-stack.sh restart
+```
+
+`status` then says `barcode lookup in Open Food Facts: on`. Any other word than `on` or `off` is refused by `restart`, which leaves the stack
+running; `deploy` has stopped it by then. `off` and `restart` end it.
+
+Open Food Facts gets the barcode and, as with any request, the address of the home network, also the app's name and version; nothing about
+the household. `PRODUCT_LOOKUP_CONTACT=...` adds a way to reach whoever runs this: a role mailbox or a project page, **no personal address**,
+one word without spaces or quotes. Before the app is offered to others, the usage form of Open Food Facts must be filled in. More in
+[local-stack.md](local-stack.md), "Barcode lookup".
+
 ## Differences from the local stack
 
 | | Local stack (node) | Phone |

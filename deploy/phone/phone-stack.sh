@@ -10,7 +10,8 @@ STACK_BIND="${STACK_BIND:-0.0.0.0}"; STACK_PORT=8480; CHECKME_PORT=5480; INVENTO
 backups="$stack/backups"; parties="$data/parties"
 included_key="$config/included.key" # the installation's key for households; only RecognitionService gets it
 # Settings, no secrets: CHECKME_ACCOUNTS=off|test, CHECKME_PUBLIC_ORIGIN, CHECKME_DEFAULT_PLAN=free|paid|unlimited,
-# RECOGNITION_INCLUDED=off|on and what goes with it (docs/phone-stack.md, "Accounts" and "The included key").
+# RECOGNITION_INCLUDED=off|on and what goes with it, PRODUCT_LOOKUP=off|on, PRODUCT_LOOKUP_CONTACT
+# (docs/phone-stack.md, "Accounts", "The included key" and "Barcode lookup").
 if [[ -f "$config/stack.env" ]]; then . "$config/stack.env"; fi
 CHECKME_ACCOUNTS="${CHECKME_ACCOUNTS:-off}"; CHECKME_PUBLIC_ORIGIN="${CHECKME_PUBLIC_ORIGIN:-http://192.168.50.98:$STACK_PORT}"
 CHECKME_DEFAULT_PLAN="${CHECKME_DEFAULT_PLAN:-unlimited}" # a test host (owner 2026-12-28); the gateway's own default is free
@@ -19,6 +20,7 @@ RECOGNITION_INCLUDED_MODEL="${RECOGNITION_INCLUDED_MODEL:-claude-haiku-5-5}"
 RECOGNITION_SHELF_MODEL="${RECOGNITION_SHELF_MODEL:-claude-sonnet-5-6}" # RecognitionService PLAN R14
 RECOGNITION_FREE_PHOTOS="${RECOGNITION_FREE_PHOTOS:-10}"; RECOGNITION_PAID_PHOTOS="${RECOGNITION_PAID_PHOTOS:-100}"
 RECOGNITION_TOTAL_PHOTOS="${RECOGNITION_TOTAL_PHOTOS:-5000}"; RECOGNITION_TOTAL_COST="${RECOGNITION_TOTAL_COST:-20}"
+PRODUCT_LOOKUP="${PRODUCT_LOOKUP:-off}"; PRODUCT_LOOKUP_CONTACT="${PRODUCT_LOOKUP_CONTACT:-}"
 services=(gateway inventory recognition checkme-api)
 say(){ echo "[stack] $*"; }
 die(){ echo "[stack] ERROR: $*" >&2; exit 1; }
@@ -60,11 +62,18 @@ check_included_key(){ # says what is wrong with the file, never what is in it
   [[ "$(stat -Lc %a "$included_key")" == *00 ]] || die "others may read $included_key: run chmod 600 $included_key"
   [[ "$(<"$included_key")" =~ ^[^[:space:]]+$ ]] || die "$included_key must hold the API key on one line and nothing else"
 }
+check_product_lookup(){ # InventoryService would not start with a contact that cannot be sent in a header
+  local LC_ALL=C
+  [[ "$PRODUCT_LOOKUP" == off || "$PRODUCT_LOOKUP" == on ]] || die "PRODUCT_LOOKUP must be off or on, not $PRODUCT_LOOKUP"
+  [[ "$PRODUCT_LOOKUP_CONTACT" =~ ^[A-Za-z0-9@:/._+~%?=#-]*$ ]] \
+    || die "PRODUCT_LOOKUP_CONTACT must be the address of a role mailbox or of a project page, without spaces or quotes"
+}
 prepare(){
   [[ "$CHECKME_ACCOUNTS" == off || "$CHECKME_ACCOUNTS" == test ]] || die "CHECKME_ACCOUNTS must be off or test, not $CHECKME_ACCOUNTS"
   [[ "$CHECKME_DEFAULT_PLAN" =~ ^(free|paid|unlimited)$ ]] || die "CHECKME_DEFAULT_PLAN must be free, paid or unlimited, not $CHECKME_DEFAULT_PLAN"
   [[ "$RECOGNITION_INCLUDED" == off || "$RECOGNITION_INCLUDED" == on ]] || die "RECOGNITION_INCLUDED must be off or on, not $RECOGNITION_INCLUDED"
   [[ "$RECOGNITION_INCLUDED_ENGINE" =~ ^[A-Za-z0-9_]+$ ]] || die "RECOGNITION_INCLUDED_ENGINE may have letters, digits and _ only"
+  check_product_lookup
   check_included_key
   mkdir -p "$config" "$data" "$recognition_data" "$keyring" "$run" "$logs"
   chmod 700 "$config" "$data" "$recognition_data" "$keyring"
@@ -136,6 +145,7 @@ cmd_start(){
     mkdir -p "$parties"; chmod 700 "$parties"
     extra=(Parties__Folder="$parties" Checkme__BaseUrl="http://127.0.0.1:$CHECKME_PORT/" Intake__PollInterval=00:00:10)
   else extra=(ConnectionStrings__Inventory="Data Source=$data/inventory.db;Foreign Keys=True"); fi
+  extra+=(ProductLookup__Enabled="$([[ "$PRODUCT_LOOKUP" == on ]] && echo true || echo false)" ProductLookup__Contact="$PRODUCT_LOOKUP_CONTACT")
   with_env ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://127.0.0.1:$INVENTORY_PORT" Branding__ProductName="${PRODUCT_NAME:-}" \
     Access__ApiKey="$INVENTORY_API_KEY" Recognition__ServiceUrl="http://127.0.0.1:$RECOGNITION_PORT" \
     Recognition__ServiceKey="$RECOGNITION_SERVICE_KEY" "${extra[@]}" -- launch inventory InventoryService.dll
@@ -169,6 +179,12 @@ cmd_backup(){ # only with everything stopped: there is no SQLite tool here for a
   ls -1t "$backups"/*.tar | tail -n +6 | while read -r s; do rm -f "$s"; done
   say "backup in $f; it has the keys in config/secrets.env and the key ring$([[ ! -f "$included_key" ]] || echo ", but not config/included.key")"
 }
+lookup_status(){ # what the running InventoryService was started with; its environment has keys, so only this one line is looked for
+  local pid running=on
+  pid="$(pid_of inventory)" || { echo "$PRODUCT_LOOKUP in stack.env, inventory is stopped"; return; }
+  grep -qszx 'ProductLookup__Enabled=true' "/proc/$pid/environ" || { [[ $? == 1 ]] && running=off || running=unknown; }
+  echo "$running$([[ "$running" == "$PRODUCT_LOOKUP" ]] || echo ", but $PRODUCT_LOOKUP in stack.env: run restart")"
+}
 cmd_status(){
   local rc=0
   for s in checkme-api recognition inventory gateway; do if pid_of "$s" >/dev/null; then echo "$s: running (pid $(pid_of "$s"))"; else echo "$s: stopped"; rc=3; fi; done
@@ -176,6 +192,7 @@ cmd_status(){
   echo "checkme /health: $(code "http://127.0.0.1:$STACK_PORT/health")"
   echo "accounts: $CHECKME_ACCOUNTS$([[ "$CHECKME_ACCOUNTS" == off ]] || echo ", test sign-in; the app works at $CHECKME_PUBLIC_ORIGIN only; plan of a household: $CHECKME_DEFAULT_PLAN")"
   echo "included key: $RECOGNITION_INCLUDED$([[ "$RECOGNITION_INCLUDED" == off ]] || offers_included_key || echo " in stack.env, but not used without accounts")"
+  echo "barcode lookup in Open Food Facts: $(lookup_status)"
   echo "inventory (this phone only, no key, expect 401): $(code "http://127.0.0.1:$INVENTORY_PORT/api/Items")"
   echo "client /: $(code "http://127.0.0.1:$STACK_PORT/")"
   [[ -f "$app/BUILD_INFO" ]] && sed 's/^/build: /' "$app/BUILD_INFO"

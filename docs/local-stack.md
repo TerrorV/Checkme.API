@@ -44,12 +44,12 @@ All from the Checkme.API checkout; nothing needs root or system packages (.NET S
 | `scripts/stack.sh start` | Takes `app.next/` into use (the previous build is kept in `app.prev/`), starts the four processes detached (`setsid`), waits for the health of each and for `/health` through the gateway. A build from before CM-086 has no RecognitionService and does not start: run `up`. |
 | `scripts/stack.sh stop` | Stops gateway, InventoryService, RecognitionService, Checkme.API (TERM, KILL after 15 s). A clean stop checkpoints the SQLite `-wal` files. |
 | `scripts/stack.sh restart` / `up` | Stop + start / build + stop + start. |
-| `scripts/stack.sh status` | Processes, health, whether photo recognition is ready (`no_key`: no API key entered yet; with accounts on, what a household that has just been made would be told), build info. Exit 3 when a process is down. |
+| `scripts/stack.sh status` | Processes, health, whether photo recognition is ready (`no_key`: no API key entered yet; with accounts on, what a household that has just been made would be told), whether barcodes are looked up, build info. Exit 3 when a process is down. |
 | `scripts/stack.sh backup` | Online copy of the databases, of the pictures and of the households' inventories into `backups/<UTC time>/`, and of the key ring into `backups-keyring/<UTC time>.tar` (see Backup). |
 | `scripts/stack.sh restore DIR` | Restore from a backup folder (see Restore). |
 | `scripts/stack.sh first-household OWNER NAME [LIST]` | With accounts on: gives the inventory from before accounts, and a list, to a household (see Accounts). |
 | `scripts/stack.sh plans`, `plans set HOUSEHOLD PLAN` | With accounts on: lists the households and their plans, or gives one household a plan (see Plans). |
-| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network (with accounts on, that a new household can use the included key in all four modes when it is switched on, and has none when it is not); then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses a free port on `127.0.0.1` from which `scripts/smoke-clients.py` passes each connection on from another address of the node (`127.0.0.0/8`). The tests stand for many people; as one client they would use up `CHECKME_RATE_LIMIT`, which stays as it is for everybody. With a `BASE_URL` the browser goes there directly for the tests of the stack's setting and counts as one client, so with the default limits tests fail with `429`: of Checkme.API with accounts off, of signing in (30 calls a minute) with accounts on, where it must also be `CHECKME_PUBLIC_ORIGIN`. The tests come from the Check-me checkout's working tree. Each test runs in the setting it is meant for, whatever that of the stack is: for the tests of the other setting `smoke` starts a gateway on loopback in front of the same services, until the tests are done. With accounts off that one has accounts in a temporary database and no inventory, so the tests of a household's inventory are skipped; with accounts on all tests run, those of accounts through a second gateway on the same accounts, because the stack's own takes changes from its one address only. The lists the tests make stay in the databases, and with accounts on the accounts and households too. Needs `npm ci` done in the Check-me checkout. |
+| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network (with accounts on, that a new household can use the included key in all four modes when it is switched on, and has none when it is not), and that it is told whether barcodes are looked up; then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses a free port on `127.0.0.1` from which `scripts/smoke-clients.py` passes each connection on from another address of the node (`127.0.0.0/8`). The tests stand for many people; as one client they would use up `CHECKME_RATE_LIMIT`, which stays as it is for everybody. With a `BASE_URL` the browser goes there directly for the tests of the stack's setting and counts as one client, so with the default limits tests fail with `429`: of Checkme.API with accounts off, of signing in (30 calls a minute) with accounts on, where it must also be `CHECKME_PUBLIC_ORIGIN`. The tests come from the Check-me checkout's working tree. Each test runs in the setting it is meant for, whatever that of the stack is: for the tests of the other setting `smoke` starts a gateway on loopback in front of the same services, until the tests are done. With accounts off that one has accounts in a temporary database and no inventory, so the tests of a household's inventory are skipped; with accounts on all tests run, those of accounts through a second gateway on the same accounts, because the stack's own takes changes from its one address only. The lists the tests make stay in the databases, and with accounts on the accounts and households too. Needs `npm ci` done in the Check-me checkout. |
 
 The processes do not restart by themselves and do not survive a container restart: run `scripts/stack.sh start`
 again.
@@ -93,7 +93,7 @@ the environment wins over the file. The script passes settings to the apps as en
 | App | Settings |
 | --- | --- |
 | Checkme.API | `ASPNETCORE_URLS=http://127.0.0.1:CHECKME_PORT`, `Branding__ProductName` (`CHECKME_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Checkme=Data Source=data/checkme.db`, `ForwardedHeaders__Enabled=true`, `RateLimiting__PermitLimit`, `RateLimiting__Window`, `ChangeLog__MaxChangesPerList` (README "Configuration") |
-| InventoryService | `ASPNETCORE_URLS=http://127.0.0.1:INVENTORY_PORT`, `Branding__ProductName` (`INVENTORY_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Inventory=Data Source=data/inventory.db`, `Access__ApiKey` from `secrets.env`, `Recognition__ServiceUrl=http://127.0.0.1:RECOGNITION_PORT`, `Recognition__ServiceKey` (`RECOGNITION_SERVICE_KEY`) |
+| InventoryService | `ASPNETCORE_URLS=http://127.0.0.1:INVENTORY_PORT`, `Branding__ProductName` (`INVENTORY_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Inventory=Data Source=data/inventory.db`, `Access__ApiKey` from `secrets.env`, `Recognition__ServiceUrl=http://127.0.0.1:RECOGNITION_PORT`, `Recognition__ServiceKey` (`RECOGNITION_SERVICE_KEY`), `ProductLookup__Enabled` (`true` with `PRODUCT_LOOKUP=on`), `ProductLookup__Contact` (`PRODUCT_LOOKUP_CONTACT`) |
 | RecognitionService | `--urls http://127.0.0.1:RECOGNITION_PORT`, `ConnectionStrings__Recognition=Data Source=data/recognition/recognition.db`, `KeyRing__Folder=data/recognition-keys`, `Access__ServiceKeys__inventory` (`RECOGNITION_SERVICE_KEY`), `Access__AdminKey` (`RECOGNITION_ADMIN_KEY`); `config/recognition.json` is copied to its `appsettings.Production.json` at each start |
 | Checkme.Gateway | `ASPNETCORE_URLS=http://STACK_BIND:STACK_PORT`, `Gateway__ClientRoot=app/client`, `ReverseProxy__Clusters__checkme__Destinations__local__Address`, `ReverseProxy__Clusters__inventory__Destinations__local__Address` (routes in `Checkme.Gateway/appsettings.json`) |
 
@@ -307,6 +307,32 @@ To remove it:
 . ~/checkme-stack/config/secrets.env
 curl -X DELETE -H @<(echo "X-Admin-Key: $RECOGNITION_ADMIN_KEY") http://127.0.0.1:5482/v1/settings/engines/claude/key
 ```
+
+## Barcode lookup
+
+InventoryService can ask [Open Food Facts](https://openfoodfacts.org) what a barcode is that no item in the inventory has, so that the app
+can fill in the name (its README, "Product data: Open Food Facts"). It is off until `config/stack.env` says so, with or without accounts:
+
+```
+PRODUCT_LOOKUP=on
+```
+
+Then `scripts/stack.sh restart`. `off` or no line means off; any other word is refused and the running stack is left alone. `status` says
+whether the running stack looks barcodes up, and `GET /api/capabilities` of InventoryService says `productLookup: true`.
+
+- **What is sent:** the barcode, and with it, as with any request, the address of this network. Also the product's name and version, and
+  the contact below if you set one. Nothing about the household, its lists or its members. An answer, "not found" included, is kept for 7
+  days in the inventory that asked, so a barcode is not sent each time.
+- **Contact:** Open Food Facts asks API users to say how they can be reached. `PRODUCT_LOOKUP_CONTACT=https://example.org/contact` is sent
+  with every lookup. It must be **no personal address**: use a role mailbox or a project page. One word, without spaces or quotes; anything
+  else is refused like a wrong `PRODUCT_LOOKUP`. Without the line no contact is sent.
+- **Before the app is offered to others**, fill in the usage form of Open Food Facts, linked in their
+  [API documentation](https://openfoodfacts.github.io/openfoodfacts-server/api/).
+- At most 15 lookups a minute go out for all households together, the limit of Open Food Facts for one address. After that, and when it
+  does not answer within 3 seconds, the app asks for the name as without the lookup.
+
+`smoke` asks only whether the lookup is on, which sends nothing. To test the lookup itself without the real service, start the stack with
+`ProductLookup__BaseUrl=http://127.0.0.1:<port>/` in the environment and a server of your own there.
 
 ## Run a second branded instance
 
