@@ -67,6 +67,7 @@ Out of scope: native apps, attachments other than an item's picture (D24).
 | D27 | **Find on the shelf (owner 2026-12-29: "take a picture of the isle to find the products youre looking for").** A photo of an aisle is shown with a mark on every product of the list that was found on it. It ticks nothing: the product is not in the cart yet. RecognitionService PLAN R14. | Helps in a strange shop and with a product one does not know by sight. |
 | D28 | **Match answers are remembered for the household (lead's recommendation of 2026-12-28 and 12-29; the owner answered "Continue" on 2026-12-29).** The user's yes or no to "Is "Pampers гащи" your "памперси"?" is kept in the household's inventory file and applied to the next photo. The newest answer wins, so a mistake is put right by answering or changing the match again. Only the same product name counts. | The same question at every purchase is a nuisance; the answer of one member helps all. |
 | D29 | **One scan, straight to the camera (owner 2026-12-29: "just clicking the scan button to straight away open the camera and if needed to fall back to select image from gallery"; "the barcode scanner is good: just opens the camera, perhaps the rest can do the same?").** The scan button opens a live camera that reads barcodes by itself and has a shutter for a product, a receipt or a cart; the app finds out which it is. The gallery is a button in the camera. "Find on the shelf" has its own button and the same camera, because it ticks nothing. Changes D14 (choosing the kind) and D13 (a button of its own). Without https the phone's own camera opens instead. | Every step before the camera is one too many in a shop. |
+| D30 | **Products and batches in the app (owner 2026-12-29, yes to recipes that make something to sell).** One recipe screen, "Sold" and "Made a batch". Words that fit any trade; tried on a bakery, a cafe and a 3D printing shop. InventoryService PLAN D20. | A sale is recorded in seconds at the counter, or nobody does it. |
 
 ## Milestones
 
@@ -93,7 +94,7 @@ Sizes: S = 0.5d, M = 1.5d. Estimates compare options; they are not commitments.
 | M16 Offline checklist and pictures | CM-101..104 | Client + API | A list made without a server survives a reload and arrives once in the account after signing in; a picture taken on one device shows on another | 5.5d |
 | M19 Easier to use | CM-110..114 | A new user gets from an empty list to a confirmed receipt without a menu, a key or an unlabelled icon | 5.5d |
 | M17 Will run out (outline, not scheduled) | - | Inventory + Client | Estimates next to exact amounts, expiry dates, place codes, gentle rechecks, several shots of one cart as one trip (60 minutes). Open points: analysis/platform-direction.md, decision 1 | - |
-| M18 Products and batches (outline, not scheduled) | - | Inventory + Client | "Sell 3 muffins" and "a batch of 20 muffins" as one step each | - |
+| M18 Products and batches | CM-124, CM-125 (with INV-103..105) | Inventory + Client | "Sell 3 muffins" and "a batch of 20 muffins" as one step each | 5d |
 
 The Client track can start CM-030 as soon as CM-001 is done and needs CM-016 from CM-032 on. M4 needs InventoryService M2-M4 for the matching screens.
 
