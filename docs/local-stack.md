@@ -49,7 +49,7 @@ All from the Checkme.API checkout; nothing needs root or system packages (.NET S
 | `scripts/stack.sh restore DIR` | Restore from a backup folder (see Restore). |
 | `scripts/stack.sh first-household OWNER NAME [LIST]` | With accounts on: gives the inventory from before accounts, and a list, to a household (see Accounts). |
 | `scripts/stack.sh plans`, `plans set HOUSEHOLD PLAN` | With accounts on: lists the households and their plans, or gives one household a plan (see Plans). |
-| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network (with accounts on, that a new household can use the included key when it is switched on, and has none when it is not); then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses a free port on `127.0.0.1` from which `scripts/smoke-clients.py` passes each connection on from another address of the node (`127.0.0.0/8`). The tests stand for many people; as one client they would use up `CHECKME_RATE_LIMIT`, which stays as it is for everybody. With a `BASE_URL` the browser goes there directly for the tests of the stack's setting and counts as one client, so with the default limits tests fail with `429`: of Checkme.API with accounts off, of signing in (30 calls a minute) with accounts on, where it must also be `CHECKME_PUBLIC_ORIGIN`. The tests come from the Check-me checkout's working tree. Each test runs in the setting it is meant for, whatever that of the stack is: for the tests of the other setting `smoke` starts a gateway on loopback in front of the same services, until the tests are done. With accounts off that one has accounts in a temporary database and no inventory, so the tests of a household's inventory are skipped; with accounts on all tests run, those of accounts through a second gateway on the same accounts, because the stack's own takes changes from its one address only. The lists the tests make stay in the databases, and with accounts on the accounts and households too. Needs `npm ci` done in the Check-me checkout. |
+| `scripts/stack.sh smoke [BASE_URL]` | Health and inventory routes, and that the app is told what RecognitionService says while its port is closed to the network (with accounts on, that a new household can use the included key in all four modes when it is switched on, and has none when it is not); then Check-me's Playwright e2e tests (two browsers on one list, offline add arrives once; scanning with a fake camera; the brand's name and feature switches) against the running stack, for the brand in `app/BUILD_INFO`. Without `BASE_URL` the routes are checked on `http://openclaw-engineering:STACK_PORT` and on `http://127.0.0.1:STACK_PORT`, and the browser uses a free port on `127.0.0.1` from which `scripts/smoke-clients.py` passes each connection on from another address of the node (`127.0.0.0/8`). The tests stand for many people; as one client they would use up `CHECKME_RATE_LIMIT`, which stays as it is for everybody. With a `BASE_URL` the browser goes there directly for the tests of the stack's setting and counts as one client, so with the default limits tests fail with `429`: of Checkme.API with accounts off, of signing in (30 calls a minute) with accounts on, where it must also be `CHECKME_PUBLIC_ORIGIN`. The tests come from the Check-me checkout's working tree. Each test runs in the setting it is meant for, whatever that of the stack is: for the tests of the other setting `smoke` starts a gateway on loopback in front of the same services, until the tests are done. With accounts off that one has accounts in a temporary database and no inventory, so the tests of a household's inventory are skipped; with accounts on all tests run, those of accounts through a second gateway on the same accounts, because the stack's own takes changes from its one address only. The lists the tests make stay in the databases, and with accounts on the accounts and households too. Needs `npm ci` done in the Check-me checkout. |
 
 The processes do not restart by themselves and do not survive a container restart: run `scripts/stack.sh start`
 again.
@@ -269,9 +269,10 @@ go to the provider under your agreement with it: set a spending limit there firs
    RECOGNITION_INCLUDED=on
    ```
 
-3. `scripts/stack.sh restart`, or `up` when the build is from before REC-010. When the file is missing, can be read by others or
-   holds more than one word, the command says so and leaves the running stack alone. `status` then shows
-   `photo recognition of a new household: {"ready":true,...}`.
+3. `scripts/stack.sh restart`, or `up` when the build is from before REC-011. When the file is missing, can be read by others or
+   holds more than one word, or when `RECOGNITION_SHELF_MODEL` is not a model of the engine, the command says so and leaves the
+   running stack alone. `status` then shows
+   `photo recognition of a new household: {"ready":true,"modes":["item","receipt","cart","shelf"],...}`.
 
 A household that had entered a key of its own before stays on that; its owner can switch. `RECOGNITION_INCLUDED=off` and
 `restart` end the offer.
@@ -281,9 +282,16 @@ A household that had entered a key of its own before stays on that; its owner ca
 | `RECOGNITION_FREE_PHOTOS` | `10` | Photos a month for each household on the plan `free`, a number or `unlimited` |
 | `RECOGNITION_PAID_PHOTOS` | `100` | The same for `paid`. The plan `unlimited` has no limit of its own |
 | `RECOGNITION_TOTAL_PHOTOS` | `5000` | The most photos a month for all households together, those on `unlimited` too; a number or `unlimited` |
-| `RECOGNITION_TOTAL_COST` | `20` | The same for the estimated cost, in the currency of `config/recognition.json` (USD). A number needs a price there for the model |
+| `RECOGNITION_TOTAL_COST` | `20` | The same for the estimated cost, in the currency of `config/recognition.json` (USD). A number needs a price there for both models |
 | `RECOGNITION_INCLUDED_ENGINE` | `claude` | The engine in `config/recognition.json` that the key is for; letters, digits and `_` |
-| `RECOGNITION_INCLUDED_MODEL` | `claude-haiku-5-5` | The model that answers, one of that engine's `Models` |
+| `RECOGNITION_INCLUDED_MODEL` | `claude-haiku-5-5` | The model for a single item, a receipt and a cart, one of that engine's `Models` |
+| `RECOGNITION_SHELF_MODEL` | `claude-sonnet-5-6` | The model that finds products on a photo of a shelf, also one of that engine's `Models`. With another engine than `claude` this line is needed |
+
+**What a photo costs** (RecognitionService's estimate, prices of 2026-12-23, its `docs/reviews/trial-REC-012-shelf.md`): about 2 US cents
+for a shelf with `claude-sonnet-5-6`, about 0.1 cent with `claude-haiku-5-5`, the model of the other three modes. So the total of 20 USD is reached after about 1,000
+shelf photos, long before 5,000 photos; then nobody can use the included key until the next month. A shelf photo counts as one photo in the
+allowance, like the others. `RECOGNITION_SHELF_MODEL=claude-haiku-5-5` is the cheap choice: in the trial it missed about 1 product in 20 that was
+there, asked back more often and put two marks in the wrong place; Sonnet missed none.
 
 Every household is `unlimited` here unless you say otherwise; [Plans](#plans) has the lines for `free` and `paid`.
 

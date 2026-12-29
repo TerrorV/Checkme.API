@@ -16,6 +16,7 @@ CHECKME_ACCOUNTS="${CHECKME_ACCOUNTS:-off}"; CHECKME_PUBLIC_ORIGIN="${CHECKME_PU
 CHECKME_DEFAULT_PLAN="${CHECKME_DEFAULT_PLAN:-unlimited}" # a test host (owner 2026-12-28); the gateway's own default is free
 RECOGNITION_INCLUDED="${RECOGNITION_INCLUDED:-off}"; RECOGNITION_INCLUDED_ENGINE="${RECOGNITION_INCLUDED_ENGINE:-claude}"
 RECOGNITION_INCLUDED_MODEL="${RECOGNITION_INCLUDED_MODEL:-claude-haiku-5-5}"
+RECOGNITION_SHELF_MODEL="${RECOGNITION_SHELF_MODEL:-claude-sonnet-5-6}" # RecognitionService PLAN R14
 RECOGNITION_FREE_PHOTOS="${RECOGNITION_FREE_PHOTOS:-10}"; RECOGNITION_PAID_PHOTOS="${RECOGNITION_PAID_PHOTOS:-100}"
 RECOGNITION_TOTAL_PHOTOS="${RECOGNITION_TOTAL_PHOTOS:-5000}"; RECOGNITION_TOTAL_COST="${RECOGNITION_TOTAL_COST:-20}"
 services=(gateway inventory recognition checkme-api)
@@ -25,10 +26,36 @@ pid_of(){ local f="$run/$1.pid" p; [[ -f "$f" ]] || return 1; p="$(<"$f")"; kill
 code(){ curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$1" || true; }
 ensure_secret(){ grep -q "^$1=" "$config/secrets.env" 2>/dev/null || { echo "$1=$(head -c 32 /dev/urandom | base64 | tr -d '/+=\n' | head -c 40)" >> "$config/secrets.env"; chmod 600 "$config/secrets.env"; say "generated $1 into config/secrets.env"; }; }
 offers_included_key(){ [[ "$RECOGNITION_INCLUDED" == on && "$CHECKME_ACCOUNTS" == test ]]; } # it is for households only
+offered_models(){ # engine settings-file; the engine's Models, one a line. The file may have comments, so jq cannot read it
+  awk -v want="recognition:engines:$1:models:" '
+    { text = text $0 "\n" }
+    END {
+      want = tolower(want)
+      while (match(text, /"([^"\\]|\\.)*"|\/\/[^\n]*|\/\*([^*]|\*+[^*\/])*\*+\/|[][{},:]/)) {
+        token = substr(text, RSTART, RLENGTH)
+        text = substr(text, RSTART + RLENGTH)
+        if (token ~ /^\//) continue
+        if (token ~ /^"/) { value = substr(token, 2, length(token) - 2); continue }
+        if (token == ":") key[depth] = tolower(value)
+        else if (token ~ /[[{]/) key[++depth] = ""
+        else if (value != "") {
+          path = key[1]
+          for (i = 2; i <= depth; i++) path = path ":" key[i]
+          if (index(path, want) == 1) print value
+        }
+        if (token ~ /[]}]/) depth--
+        value = ""
+      }
+    }' "$2"
+}
 check_included_key(){ # says what is wrong with the file, never what is in it
   offers_included_key || return 0
-  local next="$app"; [[ ! -d "$stack/app.next" ]] || next="$stack/app.next"
+  local next="$app" engines="$config/recognition.json"; [[ ! -d "$stack/app.next" ]] || next="$stack/app.next"
   grep -qs IncludedOptions "$next/recognition/RecognitionService.dll" || die "the build in $next is from before REC-010 and has no included key; deploy a newer one"
+  grep -qs get_Shelf "$next/recognition/RecognitionService.dll" || die "the build in $next is from before REC-011 and cannot find products on a shelf; deploy a newer one"
+  [[ -f "$engines" ]] || engines="$next/recognition/samples/claude.json" # what the first start makes it from
+  grep -qxF -- "$RECOGNITION_SHELF_MODEL" <<<"$(offered_models "$RECOGNITION_INCLUDED_ENGINE" "$engines")" \
+    || die "RECOGNITION_SHELF_MODEL must be one of the Models of the engine $RECOGNITION_INCLUDED_ENGINE in $engines, not $RECOGNITION_SHELF_MODEL"
   [[ -f "$included_key" ]] || die "RECOGNITION_INCLUDED=on needs the API key in $included_key"
   [[ "$(stat -Lc %a "$included_key")" == *00 ]] || die "others may read $included_key: run chmod 600 $included_key"
   [[ "$(<"$included_key")" =~ ^[^[:space:]]+$ ]] || die "$included_key must hold the API key on one line and nothing else"
@@ -90,6 +117,7 @@ cmd_start(){
     for mode in Item Receipt Cart; do
       extra+=("${offer}Modes__${mode}__Engine=$RECOGNITION_INCLUDED_ENGINE" "${offer}Modes__${mode}__Model=$RECOGNITION_INCLUDED_MODEL")
     done
+    extra+=("${offer}Modes__Shelf__Engine=$RECOGNITION_INCLUDED_ENGINE" "${offer}Modes__Shelf__Model=$RECOGNITION_SHELF_MODEL")
     extra+=("${offer}Enabled=true" "${offer}DefaultPlan=$CHECKME_DEFAULT_PLAN" "${offer}Plans__free=$RECOGNITION_FREE_PHOTOS"
       "${offer}Plans__paid=$RECOGNITION_PAID_PHOTOS" "${offer}Plans__unlimited=unlimited" "${offer}Total__Photos=$RECOGNITION_TOTAL_PHOTOS"
       "${offer}Total__Cost=$RECOGNITION_TOTAL_COST" "Recognition__Engines__${RECOGNITION_INCLUDED_ENGINE}__ApiKey=$(<"$included_key")")

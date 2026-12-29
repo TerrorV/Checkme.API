@@ -91,6 +91,7 @@ load_config() {
   # It becomes part of a variable's name.
   [[ "$RECOGNITION_INCLUDED_ENGINE" =~ ^[A-Za-z0-9_]+$ ]] || die "RECOGNITION_INCLUDED_ENGINE may have letters, digits and _ only"
   RECOGNITION_INCLUDED_MODEL="${RECOGNITION_INCLUDED_MODEL:-claude-haiku-5-5}"
+  RECOGNITION_SHELF_MODEL="${RECOGNITION_SHELF_MODEL:-claude-sonnet-5-6}" # RecognitionService PLAN R14
   RECOGNITION_FREE_PHOTOS="${RECOGNITION_FREE_PHOTOS:-10}"
   RECOGNITION_PAID_PHOTOS="${RECOGNITION_PAID_PHOTOS:-100}"
   RECOGNITION_TOTAL_PHOTOS="${RECOGNITION_TOTAL_PHOTOS:-5000}"
@@ -279,13 +280,41 @@ export_accounts() { # origin accounts.db; the settings of a gateway with account
 
 offers_included_key() { [[ "$RECOGNITION_INCLUDED" == on && "$CHECKME_ACCOUNTS" == test ]]; } # it is for households only
 
+offered_models() { # engine settings-file; the engine's Models, one a line. The file may have comments, so jq cannot read it
+  awk -v want="recognition:engines:$1:models:" '
+    { text = text $0 "\n" }
+    END {
+      want = tolower(want)
+      while (match(text, /"([^"\\]|\\.)*"|\/\/[^\n]*|\/\*([^*]|\*+[^*\/])*\*+\/|[][{},:]/)) {
+        token = substr(text, RSTART, RLENGTH)
+        text = substr(text, RSTART + RLENGTH)
+        if (token ~ /^\//) continue
+        if (token ~ /^"/) { value = substr(token, 2, length(token) - 2); continue }
+        if (token == ":") key[depth] = tolower(value)
+        else if (token ~ /[[{]/) key[++depth] = ""
+        else if (value != "") {
+          path = key[1]
+          for (i = 2; i <= depth; i++) path = path ":" key[i]
+          if (index(path, want) == 1) print value
+        }
+        if (token ~ /[]}]/) depth--
+        value = ""
+      }
+    }' "$2"
+}
+
 check_included_key() { # before anything is stopped or started; says what is wrong with the file, never what is in it
   offers_included_key || return 0
-  local app="$stack/app"
+  local app="$stack/app" engines="$config/recognition.json"
   [[ ! -d "$stack/app.next" ]] || app="$stack/app.next"
   # An older service would stop at settings it does not know.
   grep -qs IncludedOptions "$app/recognition/RecognitionService.dll" \
     || die "the build in $app is from before REC-010 and has no included key: run scripts/stack.sh up"
+  grep -qs get_Shelf "$app/recognition/RecognitionService.dll" \
+    || die "the build in $app is from before REC-011 and cannot find products on a shelf: run scripts/stack.sh up"
+  [[ -f "$engines" ]] || engines="$app/recognition/samples/claude.json" # what the first start makes it from
+  grep -qxF -- "$RECOGNITION_SHELF_MODEL" <<<"$(offered_models "$RECOGNITION_INCLUDED_ENGINE" "$engines")" \
+    || die "RECOGNITION_SHELF_MODEL must be one of the Models of the engine $RECOGNITION_INCLUDED_ENGINE in $engines, not $RECOGNITION_SHELF_MODEL"
   [[ -f "$included_key" ]] || die "RECOGNITION_INCLUDED=on needs the API key in $included_key (docs/local-stack.md, The included key)"
   [[ "$(stat -Lc %a "$included_key")" == *00 ]] || die "others may read $included_key: run chmod 600 $included_key"
   [[ "$(<"$included_key")" =~ ^[^[:space:]]+$ ]] || die "$included_key must hold the API key on one line and nothing else"
@@ -297,6 +326,7 @@ export_included_key() { # the offer of RecognitionService's Recognition:Included
   for mode in Item Receipt Cart; do
     export "${offer}Modes__${mode}__Engine=$RECOGNITION_INCLUDED_ENGINE" "${offer}Modes__${mode}__Model=$RECOGNITION_INCLUDED_MODEL"
   done
+  export "${offer}Modes__Shelf__Engine=$RECOGNITION_INCLUDED_ENGINE" "${offer}Modes__Shelf__Model=$RECOGNITION_SHELF_MODEL"
   export "${offer}Enabled=true" "${offer}DefaultPlan=$CHECKME_DEFAULT_PLAN" "${offer}Plans__unlimited=unlimited"
   export "${offer}Plans__free=$RECOGNITION_FREE_PHOTOS" "${offer}Plans__paid=$RECOGNITION_PAID_PHOTOS"
   export "${offer}Total__Photos=$RECOGNITION_TOTAL_PHOTOS" "${offer}Total__Cost=$RECOGNITION_TOTAL_COST"
@@ -729,7 +759,9 @@ check_recognition() { # origin; the app is told what RecognitionService says, an
       || die "RecognitionService does not answer for a household"
     if offers_included_key; then
       [[ "$told" == "True $CHECKME_DEFAULT_PLAN" ]] || die "a new household cannot use the included key: $(recognition_status "$nobody")"
-      told="a new household can use the included key, plan $CHECKME_DEFAULT_PLAN"
+      recognition_status "$nobody" | python3 -c 'import json,sys; sys.exit({"item", "receipt", "cart", "shelf"} != set(json.load(sys.stdin)["modes"]))' \
+        || die "a new household cannot use every mode with the included key: $(recognition_status "$nobody")"
+      told="a new household can use the included key in all four modes, plan $CHECKME_DEFAULT_PLAN"
     else
       [[ "$told" == *" none" ]] || die "RECOGNITION_INCLUDED=off, but a new household has the included key: run scripts/stack.sh restart"
       told="each household has its own answer, no included key"

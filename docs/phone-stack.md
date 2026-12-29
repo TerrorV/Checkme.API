@@ -81,7 +81,11 @@ echo RECOGNITION_INCLUDED=on >>~/checkme-stack/config/stack.env
 ~/checkme-stack/phone-stack.sh restart
 ```
 
-The build must be from after REC-010. When the file is missing, can be read by others or holds more than one word, `restart` says so and leaves the stack running;
+A photo of a shelf goes to a better model than the others, `RECOGNITION_SHELF_MODEL` (default `claude-sonnet-5-6`): about 2 US cents a photo instead of
+about 0.1. The total for all households, 20 USD a month unless `stack.env` says otherwise, is reached after about 1,000 shelf photos.
+
+The build must be from after REC-011. When the file is missing, can be read by others or holds more than one word, or when `RECOGNITION_SHELF_MODEL` is not one of the
+engine's `Models` in `config/recognition.json`, `restart` says so and leaves the stack running;
 `deploy` has stopped it by then. The key is not printed or logged, only RecognitionService gets it, and the backups leave the file out.
 An API key entered earlier with the admin key wins over the file; `start` warns.
 
