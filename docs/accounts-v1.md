@@ -1,6 +1,6 @@
 # Accounts, households and shared documents - contract
 
-Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-094: the inventory per party, and deleting a party and an account; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)); by CM-115: plans; by CM-134: kinds of parties, staff and the second app; by CM-139: limits, the free photos of an owner, and the headers; by CM-140: taking one's data away. Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). The codes of the limits are under "Limits". Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
+Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-094: the inventory per party, and deleting a party and an account; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)); by CM-115: plans; by CM-134: kinds of parties, staff and the second app; by CM-139: limits, the free photos of an owner, and the headers; by CM-140: taking one's data away; by CM-141: deleting what is in lists and stores, closing those without a party, the limit on pictures, and the rule for names. Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). The codes of the limits are under "Limits". Names: see "Names". Answers carry `Cache-Control: no-store`.
 
 Accounts live in the gateway: it signs people in, keeps the session, knows who belongs where, and forwards calls to the services behind it. The services never see a session and the browser never sees a service key.
 
@@ -28,6 +28,12 @@ Export     { id: guid, status: "running" | "ready" | "failed", startedAt: time, 
 ExportSize { lists: int, stores: int, pictures: int, bytes: long }
 ```
 
+### Names
+
+The name of a person, a party and a document is trimmed, then has at least one and at most as many characters as said above. It has no line breaks or other control characters (tabs too, and U+2028 and U+2029), and none of the characters that turn the direction of writing (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069): others read these names, in an invitation for example, and a name must not be able to look like something else or like more than a name. Anything else, such as Hebrew, Arabic or an emoji, is fine. Refused with `400` (`invalid`). In the name a provider gives, line breaks become spaces and the other characters are left out. A name from before this rule stays until it is changed.
+
+The names of items, sections and stores inside Checkme.API do not follow this rule: only those who can open the list or store see them, and an old app that sends one after hours offline would lose what it did.
+
 ## Endpoints
 
 Base path `/accounts/v1`. All but the first five need a session: `401` (`signed_out`). A party the caller does not belong to is a `404`, never a `403`. A member or staff doing an owner's work: `403` (`owner_only`). Staff doing what is for owners and members: `403` (`owner_or_member_only`). In the table "member" means an owner or a member, and "anyone in it" staff too.
@@ -40,12 +46,12 @@ Base path `/accounts/v1`. All but the first five need a session: `401` (`signed_
 | `POST /signin/test` form `name`, `returnUrl` | anyone | Only with test sign-in: `GET /signin/test` is a page with this form, because a name in an address would end up in logs. `303` to `returnUrl`; the same name is the same account. |
 | `POST /signout` body `{ everywhere?: bool }` | anyone | `204`; `everywhere` ends every session of the account |
 | `GET /me`, `PATCH /me { displayName }` | account | `200 Me` |
-| `DELETE /me` | account | `204`. Deletes the account and its memberships. `409` (`last_owner`) while it is the only owner of a party with other members; parties of which it is the only member are deleted with it. Every session of the account ends and the invitations it made are withdrawn. Signing in again makes a new account. Two things are remembered for a while, without a name and without the account: see "What is remembered of a person". |
+| `DELETE /me` | account | `204`. Deletes the account and its memberships. `409` (`last_owner`) while it is the only owner of a party with other members; parties of which it is the only member are deleted with it, as with `DELETE /parties/{p}`. Every session of the account ends and the invitations it made are withdrawn. Signing in again makes a new account. Two things are remembered for a while, without a name and without the account: see "What is remembered of a person". |
 | `GET /me/record` | account | `200`, a JSON file with everything the gateway keeps of this person. "Your data" |
 | `POST /parties { id?, name, kind? }` | account | `201 Party`, caller is owner; `household` when there is no `kind`. The same `id` again by an owner of that party: `200` with the party as it is now, its name and kind unchanged. An `id` in use by a party the caller does not own, or of a deleted party: `409` (`party_exists`). `409` (`too_many_parties`) and `429` (`too_many_new_parties`): "Limits". |
 | `GET /parties/{p}` | anyone in it | `200 Party` |
 | `PATCH /parties/{p} { name?, kind? }` | owner | `200 Party`; what is absent stays, `400` when both are. `409` (`has_staff`) when a business with staff is to become a household; then the name stays too. A business that becomes a household has its open invitations for staff withdrawn. |
-| `DELETE /parties/{p}` | owner | `204`. For good: ends every document (we keep its ID, not its name), withdraws the invitations and deletes the party's inventory. Nobody can open the inventory from then on; its file goes as soon as calls that were under way have ended and InventoryService can be reached. |
+| `DELETE /parties/{p}` | owner | `204`. For good: ends every document (we keep its ID, not its name), withdraws the invitations, and deletes the party's inventory and everything in its lists and stores, with the pictures, also of those that had ended before. Nobody can open any of it from then on; it is deleted as soon as calls that were under way have ended and the service that has it can be reached ("What InventoryService gets", "What Checkme.API gets"). |
 | `PATCH /parties/{p}/members/{a} { role }` | owner | `200 Party`; `409` (`last_owner`) when the party would be left without an owner; `409` (`not_a_business`) for `staff` in a household; `409` (`too_many_parties`) when someone is to become an owner who owns as many as one may. When someone becomes staff, the open invitations with the role `member` are withdrawn, because they may know the token of one: they could leave and come back as a member. |
 | `DELETE /parties/{p}/members/{a}` | owner, or anyone in it for themselves | `204`; `409` (`last_owner`), also when the owner is the only member. When an owner removes someone else, all open invitations of the party are withdrawn, because the one removed may know a token. |
 | `POST /parties/{p}/invitations`, body `{ role? }` or none | owner | `201 Invitation` plus `token`: 7 days, 20 uses. The role is `member` (also without a body) or `staff`; nobody is invited as an owner (`400`). `409` (`not_a_business`) for `staff` in a household. |
@@ -54,7 +60,7 @@ Base path `/accounts/v1`. All but the first five need a session: `401` (`signed_
 | `POST /invitations/accept { token }` | account | `200 Party`, the caller has the invitation's role; already in the party, with whatever role: `200`, the role stays, no use counted, also when the invitation is used up by now (a repeated request); else `404` (`invitation_invalid`) as above |
 | `GET /parties/{p}/documents` | member | `200 Document[]`, the oldest first, ended ones included |
 | `PUT /parties/{p}/documents/{id} { kind, name, access, feedsInventory }` | member | `201 Document`, or `200 Document` when the party has it already; repeatable. `409` (`other_party`) when another party has the document, ended or not. `feedsInventory` is for lists only: required there, absent or `false` for a store. The `kind` never changes (`400`). An ended document stays ended and unchanged: `200` with `ended: true`. `409` (`too_many_documents`): "Limits". |
-| `DELETE /parties/{p}/documents/{id}` | member | `204`; `ended`: nobody can open it any more, also not by link. Repeatable; `404` when the party has no such document. |
+| `DELETE /parties/{p}/documents/{id}` | member | `204`; `ended`: nobody can open it any more, also not by link. What is in it is kept until the party is deleted. Repeatable; `404` when the party has no such document. |
 | `GET /parties/{p}/export/size` | owner | `200 ExportSize`: about how large the file would be that `POST .../export` makes. `503` (`export_unavailable`), with `Retry-After`, when a service behind the gateway does not answer now. |
 | `POST /parties/{p}/export` | owner | `202 Export`: begins to put together everything the party has, in the background. While one is being made: `202` with that one, and nothing new begins. A finished or failed one is replaced and its file deleted at once. |
 | `GET /parties/{p}/export` | owner | `200 Export`, the party's one; `404` when there is none (any more) |
@@ -78,7 +84,7 @@ The client may hold a second app, the portal for businesses, in the folder `busi
 
 | Path | Rule |
 | --- | --- |
-| `/api/v2/lists/{id}/**`, `/api/v2/stores/{id}/**` | `access: members`: a session of an owner or a member, not staff, else `401` (`signed_out`) or `404`. `access: link`: anyone who has the ID, as today; no account needed. Ended, or registered as the other kind: `404`. Not registered (made before accounts): anyone who has the ID, as today. |
+| `/api/v2/lists/{id}/**`, `/api/v2/stores/{id}/**` | `access: members`: a session of an owner or a member, not staff, else `401` (`signed_out`) or `404`. `access: link`: anyone who has the ID, as today; no account needed. Ended, or registered as the other kind: `404`. Not registered (made before accounts): anyone who has the ID, as today; with `Accounts:CloseUnregistered=true` a `404` for everybody. `PUT .../pictures/{pictureId}` may also be `409` (`pictures_full`) or `502` (`service_unavailable`): "Limits". |
 | `POST /api/v2/lists`, `POST /api/v2/stores` | A session, and an `id` already registered to a party of which the caller is an owner or a member, as this kind and not ended; else `401` or `403` (`not_registered`). Only `id` and `name` of the body are forwarded; `400` and `413` as above. |
 | Any other path under `/api/v2` | `404`; so is a path in an unusual form (doubled or encoded slashes). |
 | `/parties/{p}/inventory/**` | Anyone in the party, else `401` (`signed_out`) or `404`; staff only with `Accounts:StaffInventory=true`, else `403` (`owner_or_member_only`). The prefix is removed; the gateway adds the service key, `X-Party-Id`, `X-Party-Plan` (`free`, `paid`, `unlimited`, or `none`: "The free photos of an owner"), `X-Member-Id` (the account) and `X-Member-Role` (`owner`, `member` or `staff`). What follows the prefix begins with `/api/`, and each part has only letters, digits, `-`, `_` and `.`; anything else is a `404`. |
@@ -86,7 +92,8 @@ The client may hold a second app, the portal for businesses, in the folder `busi
 
 - The gateway removes `X-Api-Key`, `X-Party-Id`, `X-Party-Plan`, `X-Member-Id` and `X-Member-Role` from every incoming request before it adds its own, and never forwards the session cookie.
 - A changing call that a session opens (`access: members`, creating, and the inventory) needs the `Origin` of rule 2: `403` (`bad_origin`). One to a list or store shared by link uses no session and needs none.
-- `/api/internal/**` of InventoryService is never forwarded.
+- `/api/internal/**` of InventoryService and of Checkme.API is never forwarded, with accounts on or off.
+- **A public installation switches `Accounts:CloseUnregistered` on.** A list or store without a party has no owner, counts towards no party's limit, and nobody can have it deleted. The setting is off by default, because an installation that had lists before it had accounts would lose sight of them. It deletes nothing: a member who has the ID can still register such a list for their party, and then it is open again. With accounts off it does nothing.
 - An open event stream of a document whose access changed may live on until it reconnects: it carries version numbers only, and the read that follows is checked.
 
 ## Plans
@@ -108,18 +115,20 @@ The free photos are for a person, not for a household: otherwise whoever makes t
 
 ## Limits
 
-Under `Accounts:Limits`. Each is a whole number of 1 or more, or the word `unlimited`; anything else stops the start.
+Under `Accounts:Limits`. Each is a whole number of 1 or more (`PictureBytesPerParty` up to 9223372036854775807, the others up to 2147483647), or the word `unlimited`; anything else stops the start.
 
 | Setting | Default at a public address | What is counted | Beyond it |
 | --- | --- | --- | --- |
 | `PartiesPerOwner` | 10 | parties one account owns | `409` (`too_many_parties`), for making one and for being made an owner |
 | `NewPartiesPerDay` | 5 | parties one person made in the last 24 hours, deleted ones too | `429` (`too_many_new_parties`) with `Retry-After` |
 | `DocumentsPerParty` | 1000 | lists and stores of a party, ended ones too, because their contents are still stored | `409` (`too_many_documents`) for a new one |
+| `PictureBytesPerParty` | 524288000 (500 MiB) | bytes of the pictures in all lists of a party, those of ended lists too, because they are still stored | `409` (`pictures_full`) for a new one, also from someone who has a list by link. Checkme.API's limit for a single list (`Pictures:MaxBytesPerList`) holds as well. |
 | `SignInsPerHour` | 100 | sign-ins from one address | `429` (`rate_limited`) with `Retry-After` at the test provider; back to the app with `signin=failed` at a real one |
 | `NewAccountsPerHour` | 20 | sign-ins from one address that would make an account | the same; whoever has an account still gets in |
 
 - The defaults hold only when `Accounts:PublicOrigin` is a public address (rule 4) and `Accounts:DefaultPlan` is not `unlimited`. Everywhere else there is no limit but one that is configured. A configured one always counts.
 - What exists stays when a limit is lowered. A repeated request for something that exists is answered as before.
+- For the limit on pictures the gateway asks Checkme.API before it forwards a picture how much there is; when it gets no answer the picture is refused with `502` (`service_unavailable`), and the app sends it again later. An upload that does not say how long it is counts as 1 MB. That answer to `pictures_full` also has `reason: "pictures_full"`, as Checkme.API's own for a single list. Several pictures sent at the same moment can go beyond the limit by their own size (at most 1 MB each). The limit needs `Accounts:CheckmeApiKey`; the gateway does not start with one and without the other.
 - The two limits per hour are kept in memory: no address is stored or logged, and a restart begins anew. The hour begins with the first sign-in from that address.
 - An address is an IPv4 address or, for IPv6, the first 64 bits, because one connection has all addresses that begin with them. A phone network or an office can be one IPv4 address for many people; that is why these two are generous.
 
@@ -179,6 +188,17 @@ The policy covers both apps. A client that needs anything from another origin (a
 4. Test sign-in (`Accounts:TestSignIn=true`) offers a provider `test` that takes any name. The gateway refuses to start when it is on together with a real provider or without `AllowInsecureHttp`. It also refuses to start with `TestSignIn` or `AllowInsecureHttp` when `PublicOrigin` is a **public address**: any that is not this machine (`localhost`, 127.0.0.0/8, `::1`), not in a private network (10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16, `fc00::/7`, `fe80::/10`), and not a name that is used inside one only (without a dot, or ending in `.localhost`, `.local`, `.internal`, `.home.arpa` or `.test`). The name is judged as written; nothing is looked up.
 5. Rate limits per address on sign-in and invitation calls, counted together (`429`); an address is what "Limits" says. Behind a proxy, `X-Forwarded-For` and `X-Forwarded-Proto` are believed only when the connection comes from an address in `Gateway:TrustedProxies`; from anyone else they are ignored. A gateway behind a proxy without that setting takes everybody for one address.
 6. Accounts, sessions, parties and documents are in a SQLite file of their own. Session and invitation tokens are stored as hashes. Logs hold IDs, never names, tokens or cookies; the gateway's own entries leave out the IDs of documents, because for one shared by link the ID is the secret. The address of a callback holds the provider's one-time code and our `state`; both are worthless without the client secret and the cookies of that browser. A failed sign-in is logged with an error code, never with the provider's text.
+
+7. When `Accounts:PublicOrigin` is a public address (rule 4), the gateway does not start without `Accounts:CheckmeApiKey`: it could not delete what people delete. Elsewhere it logs a warning at each start.
+
+## What Checkme.API gets
+
+The gateway needs the key of Checkme.API (`Access:ApiKey` there) in `Accounts:CheckmeApiKey`. The calls are described in [api-v2.md](api-v2.md), "Internal calls"; the address is that of the cluster `checkme` in `ReverseProxy`.
+
+- **Deleting.** After a party was deleted here, alone or with the account of its last member, the gateway has the contents of all its documents deleted, 50 to a call, once calls that create one of them have ended. What fails is tried again until it has worked, as with InventoryService below, also after a restart. The same is done at the first start with a key for parties deleted before there was one, and for those deleted before CM-141.
+- **Size of the pictures**, for the limit above.
+
+Deleted means that neither the database file nor its log nor the folder of the pictures has it any more. Not reached: backups made before (they go when newer ones replace them), and names that had been replaced or removed inside Checkme.API before CM-141, whose traces can stay in unused parts of the database file until SQLite writes there again; `VACUUM` with the service stopped removes these once and for all.
 
 ## What InventoryService gets
 

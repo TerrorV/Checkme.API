@@ -14,7 +14,8 @@ internal static partial class AccountEndpoints
 
     private const string TestProvider = "test";
     private const string InvalidKind = "The kind must be \"household\" or \"business\".";
-    private const string InvalidName = "The name must have 1 to 60 characters.";
+    private const string AllowedInNames = "Line breaks and characters that turn the direction of writing are not allowed.";
+    private const string InvalidName = "The name must have 1 to 60 characters. " + AllowedInNames;
 
     public static void MapAccountEndpoints(this IEndpointRouteBuilder app, AccountsSettings settings)
     {
@@ -266,7 +267,7 @@ internal static partial class AccountEndpoints
     }
 
     private static async Task<IResult> DeleteMe(
-        HttpContext context, PartyStore parties, InventorySync inventory, PartyExporter exporter, SessionCookie cookie, ILoggerFactory loggers, CancellationToken cancellationToken)
+        HttpContext context, PartyStore parties, InventorySync inventory, ContentsSync contents, PartyExporter exporter, SessionCookie cookie, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         if (await parties.DeleteAccountAsync(Caller(context), cancellationToken) is not { } deletedParties)
         {
@@ -277,6 +278,7 @@ internal static partial class AccountEndpoints
         {
             exporter.Stop(partyId);
             inventory.Update(partyId);
+            contents.Update(partyId);
             LogPartyDeleted(Logger(loggers), Caller(context), partyId);
         }
 
@@ -375,7 +377,7 @@ internal static partial class AccountEndpoints
     }
 
     private static async Task<IResult> DeleteParty(
-        Guid partyId, HttpContext context, PartyStore parties, InventorySync inventory, PartyExporter exporter, ILoggerFactory loggers, CancellationToken cancellationToken)
+        Guid partyId, HttpContext context, PartyStore parties, InventorySync inventory, ContentsSync contents, PartyExporter exporter, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var access = await parties.DeleteAsync(Caller(context), partyId, cancellationToken);
         if (access != PartyAccess.Allowed)
@@ -385,6 +387,7 @@ internal static partial class AccountEndpoints
 
         exporter.Stop(partyId);
         inventory.Update(partyId);
+        contents.Update(partyId);
         LogPartyDeleted(Logger(loggers), Caller(context), partyId);
         return Results.NoContent();
     }

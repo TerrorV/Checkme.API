@@ -61,7 +61,7 @@ again.
 | Path | Content |
 | --- | --- |
 | `config/stack.env` | Settings, created from `deploy/local/stack.env.sample` (ports, brand, rate limit, backups kept, source repos and revisions). No secrets. |
-| `config/secrets.env` | `INVENTORY_API_KEY`, `RECOGNITION_SERVICE_KEY` (InventoryService's key for RecognitionService) and `RECOGNITION_ADMIN_KEY`, mode 600. Each is generated when the file has no line for it, also in an existing file. Never commit or paste them. |
+| `config/secrets.env` | `CHECKME_API_KEY` (the gateway's key for Checkme.API, with which it deletes what was in the lists of a deleted household), `INVENTORY_API_KEY`, `RECOGNITION_SERVICE_KEY` (InventoryService's key for RecognitionService) and `RECOGNITION_ADMIN_KEY`, mode 600. Each is generated when the file has no line for it, also in an existing file. Never commit or paste them. |
 | `config/included.key` | Only for `RECOGNITION_INCLUDED=on`: the API key households may use (see The included key). You make it, mode 600. In no backup. |
 | `config/recognition.json` | The engines, models and prices photo recognition offers. No key. Created at the first start from RecognitionService's `samples/claude.json`. |
 | `app/checkme-api/`, `app/inventory/`, `app/recognition/`, `app/gateway/` | Self-contained publish output; each process runs with its folder as working directory. |
@@ -93,7 +93,7 @@ the environment wins over the file. The script passes settings to the apps as en
 
 | App | Settings |
 | --- | --- |
-| Checkme.API | `ASPNETCORE_URLS=http://127.0.0.1:CHECKME_PORT`, `Branding__ProductName` (`CHECKME_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Checkme=Data Source=data/checkme.db`, `ForwardedHeaders__Enabled=true`, `RateLimiting__PermitLimit`, `RateLimiting__Window`, `ChangeLog__MaxChangesPerList` (README "Configuration") |
+| Checkme.API | `ASPNETCORE_URLS=http://127.0.0.1:CHECKME_PORT`, `Branding__ProductName` (`CHECKME_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Checkme=Data Source=data/checkme.db`, `ForwardedHeaders__Enabled=true`, `RateLimiting__PermitLimit`, `RateLimiting__Window`, `ChangeLog__MaxChangesPerList`, `Pictures__MaxBytesPerList`, `Access__ApiKey` (`CHECKME_API_KEY`) (README "Configuration") |
 | InventoryService | `ASPNETCORE_URLS=http://127.0.0.1:INVENTORY_PORT`, `Branding__ProductName` (`INVENTORY_PRODUCT_NAME`, else the built brand's name), `ConnectionStrings__Inventory=Data Source=data/inventory.db`, `Access__ApiKey` from `secrets.env`, `Recognition__ServiceUrl=http://127.0.0.1:RECOGNITION_PORT`, `Recognition__ServiceKey` (`RECOGNITION_SERVICE_KEY`), `ProductLookup__Enabled` (`true` with `PRODUCT_LOOKUP=on`), `ProductLookup__Contact` (`PRODUCT_LOOKUP_CONTACT`) |
 | RecognitionService | `--urls http://127.0.0.1:RECOGNITION_PORT`, `ConnectionStrings__Recognition=Data Source=data/recognition/recognition.db`, `KeyRing__Folder=data/recognition-keys`, `Access__ServiceKeys__inventory` (`RECOGNITION_SERVICE_KEY`), `Access__AdminKey` (`RECOGNITION_ADMIN_KEY`); `config/recognition.json` is copied to its `appsettings.Production.json` at each start |
 | Checkme.Gateway | `ASPNETCORE_URLS=http://STACK_BIND:STACK_PORT`, `Gateway__ClientRoot=app/client`, `ReverseProxy__Clusters__checkme__Destinations__local__Address`, `ReverseProxy__Clusters__inventory__Destinations__local__Address` (routes in `Checkme.Gateway/appsettings.json`) |
@@ -104,7 +104,10 @@ With `CHECKME_ACCOUNTS=test` these differ:
 | --- | --- |
 | InventoryService | `Parties__Folder=data/parties` instead of `ConnectionStrings__Inventory`, `Checkme__BaseUrl=http://127.0.0.1:CHECKME_PORT/`, `Intake__PollInterval` (`INVENTORY_POLL_INTERVAL`, 10 s) |
 | RecognitionService | also `Access__PartyManagers__0=inventory`; with `RECOGNITION_INCLUDED=on` also `Recognition__Included__...` and `Recognition__Engines__<engine>__ApiKey` (see The included key) |
-| Checkme.Gateway | also `Accounts__Enabled`, `Accounts__TestSignIn` and `Accounts__AllowInsecureHttp` `=true`, `Accounts__PublicOrigin` (`CHECKME_PUBLIC_ORIGIN`), `Accounts__InventoryApiKey` (`INVENTORY_API_KEY`), `Accounts__DefaultPlan` (`CHECKME_DEFAULT_PLAN`, `unlimited`), `ConnectionStrings__Accounts=Data Source=data/accounts.db` |
+| Checkme.Gateway | also `Accounts__Enabled`, `Accounts__TestSignIn` and `Accounts__AllowInsecureHttp` `=true`, `Accounts__PublicOrigin` (`CHECKME_PUBLIC_ORIGIN`), `Accounts__CheckmeApiKey` (`CHECKME_API_KEY`), `Accounts__InventoryApiKey` (`INVENTORY_API_KEY`), `Accounts__StaffInventory` (`true` when the InventoryService in the build knows staff, INV-116; with an older one `start` says that staff have no inventory), `Accounts__DefaultPlan` (`CHECKME_DEFAULT_PLAN`, `unlimited`), `ConnectionStrings__Accounts=Data Source=data/accounts.db` |
+
+Not set here, because this stack is not public: `Accounts__CloseUnregistered` (lists from before accounts stay open by their links) and the
+limits. A public installation switches `Accounts__CloseUnregistered=true` on (README, "Gateway: accounts").
 
 All run with `ASPNETCORE_ENVIRONMENT=Production`. No CORS origin is configured: client and APIs share the origin.
 
@@ -174,7 +177,8 @@ and changes no stock, when the household has an inventory of its own, when anoth
 
 **Back to no accounts:** set `CHECKME_ACCOUNTS=off` and run `restart`. The stack then has `data/inventory.db` again, as it was
 before accounts, without what households did since. All lists are open again to anyone who has their ID, those for members only too.
-Nothing of the accounts is deleted; with `test` it is all there again.
+Nothing of the accounts is deleted; with `test` it is all there again. What was in the lists and stores of a household that was deleted is gone
+for good; only backups have it until newer ones replace them.
 
 ### Plans
 
@@ -419,7 +423,8 @@ recognition then says `no_key`, enter the engine keys again. A backup from befor
 settings, usage and keys of photo recognition then stay as they are. From a backup without `checkme-pictures/` the
 restored list database gets those of its pictures that are still in `data/checkme-pictures/`. A backup from before accounts
 has no `accounts.db`: accounts, households and their inventories then stay as they are. One from after brings them all back as they
-were, so households deleted, members removed and sessions ended since then are there again.
+were, so households deleted, members removed and sessions ended since then are there again, with what was in their lists. After restoring a
+backup without `accounts.db`, the contents of lists of households deleted since are in `checkme.db` again, though nobody can open them.
 
 Delete `data/pre-restore-*` once the restored state is confirmed; it holds a database with its key ring. To restore
 only one database by hand, do steps 2-5 for that file only (`recognition.db` always with its key ring).

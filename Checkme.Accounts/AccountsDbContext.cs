@@ -117,6 +117,9 @@ public sealed class DeletedPartyRow
 
     /// <summary>InventoryService has confirmed that the party's stock is gone.</summary>
     public bool InventoryDeleted { get; set; }
+
+    /// <summary>Checkme.API has confirmed that the contents of the party's documents are gone.</summary>
+    public bool ContentsDeleted { get; set; }
 }
 
 /// <summary>
@@ -307,6 +310,7 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             e.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(r => r.DeletedAt).HasColumnName("deleted_at");
             e.Property(r => r.InventoryDeleted).HasColumnName("inventory_deleted");
+            e.Property(r => r.ContentsDeleted).HasColumnName("contents_deleted");
         });
 
         modelBuilder.Entity<FreePhotosRow>(e =>

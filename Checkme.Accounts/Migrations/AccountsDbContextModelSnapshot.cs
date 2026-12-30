@@ -57,6 +57,10 @@ namespace Checkme.Accounts.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<bool>("ContentsDeleted")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("contents_deleted");
+
                     b.Property<long>("DeletedAt")
                         .HasColumnType("INTEGER")
                         .HasColumnName("deleted_at");

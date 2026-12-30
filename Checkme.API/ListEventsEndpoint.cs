@@ -1,3 +1,4 @@
+using System.Globalization;
 using Checkme.DAL.Abstract;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
@@ -11,6 +12,9 @@ public sealed class EventStreamOptions
 
     /// <summary>Time between heartbeat comment lines (api-v2.md: 25 s).</summary>
     public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(25);
+
+    /// <summary>api-v2.md rule 14: streams one client address may have open on one list.</summary>
+    public int MaxPerClientAndList { get; set; } = 20;
 }
 
 /// <summary>
@@ -42,7 +46,18 @@ public static class ListEventsEndpoint
         var cancellationToken = stop.Token;
 
         // Subscribe before reading the version, so a change committed in between is not missed.
-        using var subscription = notifier.Subscribe(listId);
+        using var subscription = notifier.Subscribe(
+            listId, Protection.ClientOf(context.Connection.RemoteIpAddress), options.Value.MaxPerClientAndList);
+        if (subscription is null)
+        {
+            // A stream whose client is gone without a word is noticed with its next heartbeat.
+            context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(options.Value.HeartbeatInterval.TotalSeconds))
+                .ToString(CultureInfo.InvariantCulture);
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status429TooManyRequests,
+                title: "Too many open event streams.",
+                detail: $"One client may have {options.Value.MaxPerClientAndList} event streams of a list open at once.");
+        }
 
         // since = int.MaxValue: only the list's current version is wanted, not its changes.
         var current = await repository.GetChangesAsync(listId, int.MaxValue, cancellationToken);

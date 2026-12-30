@@ -35,7 +35,7 @@ internal static partial class AccountEndpoints
 
         if (DocumentRequest.NormalizeName(body.Name) is not { } name)
         {
-            return AccountProblems.Invalid("name", "The name must have 1 to 100 characters.");
+            return AccountProblems.Invalid("name", "The name must have 1 to 100 characters. " + AllowedInNames);
         }
 
         DocumentAccess? access = body.Access switch { "members" => DocumentAccess.Members, "link" => DocumentAccess.Link, _ => null };

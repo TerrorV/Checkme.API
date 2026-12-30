@@ -15,6 +15,13 @@ public interface IPictureRepository
     /// <summary>Null when the list or the picture is unknown.</summary>
     Task<Picture?> GetAsync(Guid listId, Guid pictureId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Bytes that the pictures of these lists take together, without those whose time is up and without the one picture
+    /// <paramref name="exceptId"/> of the list <paramref name="exceptList"/>.
+    /// </summary>
+    Task<long> GetSizeAsync(
+        IReadOnlyCollection<Guid> lists, Guid? exceptList, Guid? exceptId, CancellationToken cancellationToken = default);
+
     /// <summary>Deletes, in every list, the pictures whose time is up (rule 12). For the start of the app.</summary>
     Task DeleteExpiredAsync(CancellationToken cancellationToken = default);
 }

@@ -32,6 +32,8 @@ builder.Services.Configure<ChangeLogOptions>(builder.Configuration.GetSection(Ch
 builder.Services.Configure<PictureOptions>(builder.Configuration.GetSection(PictureOptions.Section));
 builder.Services.AddSingleton<ListEventNotifier>();
 builder.Services.Configure<EventStreamOptions>(builder.Configuration.GetSection(EventStreamOptions.Section));
+// api-v2.md, "Internal calls": for the gateway only, with a key.
+builder.Services.Configure<InternalAccessOptions>(builder.Configuration.GetSection(InternalAccessOptions.Section));
 builder.Services.AddCheckmeProtection(builder.Configuration);
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
@@ -60,6 +62,7 @@ app.MapHealthChecks("/health", Branding.HealthOutput());
 app.MapListEndpoints();
 app.MapPictureEndpoints();
 app.MapStoreEndpoints();
+app.MapInternalEndpoints();
 
 app.LogCheckmeBanner();
 

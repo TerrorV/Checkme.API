@@ -42,6 +42,20 @@ public sealed class PublicOriginTests : IAsyncLifetime
         Assert.Contains("is a public address", error.Message);
     }
 
+    /// <summary>CM-141: without the key nothing could be deleted, and strangers are told that it is.</summary>
+    [Fact]
+    public void At_a_public_address_there_has_to_be_a_key_for_Checkme_API()
+    {
+        using var host = new AccountsHost(
+            ("Accounts:PublicOrigin", "https://app.example"), ("Accounts:AllowInsecureHttp", null), ("Accounts:TestSignIn", null),
+            ("Accounts:DefaultPlan", "unlimited"));
+
+        var error = Assert.Throws<InvalidOperationException>(() => host.Services);
+
+        Assert.Contains("Accounts:CheckmeApiKey", error.Message);
+        Assert.False(File.Exists(host.DatabasePath));
+    }
+
     [Theory]
     [InlineData("http://localhost:5173")]
     [InlineData("http://127.0.0.1:8480")]
@@ -123,7 +137,7 @@ public sealed class PublicOriginTests : IAsyncLifetime
     [InlineData("https://localhost:8443", false)]
     public async Task Where_https_is_on_browsers_are_told_to_stay_with_it(string origin, bool expected)
     {
-        using var host = Host(("Accounts:PublicOrigin", origin), ("Accounts:AllowInsecureHttp", null), ("Accounts:TestSignIn", null));
+        using var host = Host(("Accounts:PublicOrigin", origin), ("Accounts:AllowInsecureHttp", null), ("Accounts:TestSignIn", null), ("Accounts:CheckmeApiKey", "the-key"));
 
         // The request comes over http, as from a proxy that ends TLS.
         foreach (var path in new[] { "/", "/accounts/v1/providers", "/api/v1/Lists" })

@@ -45,7 +45,8 @@ The local stack on the node is not touched: other folder (`~/phone-build`), no s
 - The phone is on the owner's home Wi-Fi. "No route to host" means it is off, asleep or has another address:
   ask the owner; do not scan the network. A changed host key is a stop, not something to accept.
 - With accounts off: in the app's inventory settings the InventoryService URL is `http://192.168.50.98:8480/inventory`; the key is
-  `INVENTORY_API_KEY` in `~/checkme-stack/config/secrets.env` on the phone. The keys were generated on the
+  `INVENTORY_API_KEY` in `~/checkme-stack/config/secrets.env` on the phone. The keys, among them the
+  gateway's for Checkme.API (`CHECKME_API_KEY`), were generated on the
   phone; do not copy the node's `secrets.env` there or the phone's keys anywhere else.
 
 ## Accounts
@@ -60,6 +61,9 @@ CHECKME_PUBLIC_ORIGIN=http://192.168.50.98:8480
 Test sign-in: whoever is on the home network can sign in under any name. The app works at that one address only. Lists from before
 stay open by their links; `data/inventory.db` (it was empty) is not used. `off` and `restart` go back. See
 [local-stack.md](local-stack.md), "Accounts"; there is no `first-household` on the phone.
+
+Staff of a business reach the inventory, without prices, when the InventoryService in the build knows them (INV-116); `start` says when it does
+not. Deleting a household or an account also deletes what was in its lists and stores, pictures included.
 
 Every household is on the plan `unlimited`, because this is a test host (owner 2026-12-28). To see what the other plans look like, add one of these
 lines to `stack.env` and restart; there is no `plans` command on the phone, so it goes for all households:

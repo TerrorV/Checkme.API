@@ -77,7 +77,7 @@ prepare(){
   check_included_key
   mkdir -p "$config" "$data" "$recognition_data" "$keyring" "$run" "$logs"
   chmod 700 "$config" "$data" "$recognition_data" "$keyring"
-  ensure_secret INVENTORY_API_KEY; ensure_secret RECOGNITION_SERVICE_KEY; ensure_secret RECOGNITION_ADMIN_KEY
+  ensure_secret CHECKME_API_KEY; ensure_secret INVENTORY_API_KEY; ensure_secret RECOGNITION_SERVICE_KEY; ensure_secret RECOGNITION_ADMIN_KEY
   set -a; . "$config/secrets.env"; set +a
 }
 launch(){ # service dll [args]; environment from the caller
@@ -112,7 +112,7 @@ cmd_start(){
   termux-wake-lock 2>/dev/null || true
   say "start checkme-api on 127.0.0.1:$CHECKME_PORT"
   ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://127.0.0.1:$CHECKME_PORT" Branding__ProductName="${PRODUCT_NAME:-}" \
-  ConnectionStrings__Checkme="Data Source=$data/checkme.db;Foreign Keys=True" ForwardedHeaders__Enabled=true \
+  ConnectionStrings__Checkme="Data Source=$data/checkme.db;Foreign Keys=True" ForwardedHeaders__Enabled=true Access__ApiKey="$CHECKME_API_KEY" \
     launch checkme-api Checkme.API.dll
   wait_until checkme-api "http://127.0.0.1:$CHECKME_PORT/health" 200
   [[ -f "$config/recognition.json" ]] || cp "$app/recognition/samples/claude.json" "$config/recognition.json"
@@ -152,7 +152,10 @@ cmd_start(){
   wait_until inventory "http://127.0.0.1:$INVENTORY_PORT/api/Items" '[1-5][0-9][0-9]'
   say "start gateway on $STACK_BIND:$STACK_PORT, accounts: $CHECKME_ACCOUNTS"
   extra=()
-  [[ "$CHECKME_ACCOUNTS" == off ]] || extra=(Accounts__Enabled=true Accounts__TestSignIn=true Accounts__AllowInsecureHttp=true
+  # An InventoryService from before INV-116 would show staff of a business the prices.
+  local staff=false; ! grep -qs StaffMiddleware "$app/inventory/InventoryService.dll" || staff=true
+  [[ "$CHECKME_ACCOUNTS" == off || $staff == true ]] || say "the InventoryService in $app is from before INV-116: staff of a business have no inventory"
+  [[ "$CHECKME_ACCOUNTS" == off ]] || extra=(Accounts__CheckmeApiKey="$CHECKME_API_KEY" Accounts__StaffInventory="$staff" Accounts__Enabled=true Accounts__TestSignIn=true Accounts__AllowInsecureHttp=true
     Accounts__PublicOrigin="$CHECKME_PUBLIC_ORIGIN" Accounts__DefaultPlan="$CHECKME_DEFAULT_PLAN" Accounts__InventoryApiKey="$INVENTORY_API_KEY" ConnectionStrings__Accounts="Data Source=$data/accounts.db;Foreign Keys=True")
   with_env ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://$STACK_BIND:$STACK_PORT" Gateway__ClientRoot="$app/client" \
     ReverseProxy__Clusters__checkme__Destinations__local__Address="http://127.0.0.1:$CHECKME_PORT/" \

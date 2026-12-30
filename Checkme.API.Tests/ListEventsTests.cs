@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -127,6 +129,53 @@ public sealed class ListEventsTests(CheckmeApiFactory factory) : IClassFixture<C
         Assert.Equal(0, Notifier.SubscriberCount(listId));
     }
 
+    [Fact]
+    public async Task One_address_has_20_streams_of_a_list_and_no_more()
+    {
+        using var host = factory.WithWebHostBuilder(b => b.UseSetting("ForwardedHeaders:Enabled", "true")
+            .ConfigureServices(services => services.AddSingleton<IStartupFilter, FromLoopback>()));
+        using var client = host.CreateClient();
+        using var neighbour = host.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "2001:db8:1:2::3");
+        neighbour.DefaultRequestHeaders.Add("X-Forwarded-For", "2001:db8:1:3::3");
+        var (listId, other) = (await CreateList(client), await CreateList(client));
+        var notifier = host.Services.GetRequiredService<ListEventNotifier>();
+        var streams = new List<EventStream>();
+        try
+        {
+            for (var i = 0; i < 20; i++)
+            {
+                streams.Add(await EventStream.Open(client, listId));
+            }
+
+            // Another address of the same connection is the same client.
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v2/lists/{listId}/events");
+            request.Headers.Add("X-Forwarded-For", "2001:db8:1:2::4");
+            client.DefaultRequestHeaders.Remove("X-Forwarded-For");
+            using var refused = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+            Assert.Equal("application/problem+json", refused.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(TimeSpan.FromSeconds(25), refused.Headers.RetryAfter?.Delta);
+            Assert.Equal(20, notifier.SubscriberCount(listId));
+
+            // Neither the neighbour nor another list is concerned, and one that is closed makes room.
+            client.DefaultRequestHeaders.Add("X-Forwarded-For", "2001:db8:1:2::3");
+            streams.Add(await EventStream.Open(neighbour, listId));
+            streams.Add(await EventStream.Open(client, other));
+            await streams[0].DisposeAsync();
+            streams.RemoveAt(0);
+            await WaitUntil(() => notifier.SubscriberCount(listId) == 20);
+            streams.Add(await EventStream.Open(client, listId));
+        }
+        finally
+        {
+            foreach (var stream in streams)
+            {
+                await stream.DisposeAsync();
+            }
+        }
+    }
+
     // ---- ListEventNotifier ----
 
     [Fact]
@@ -134,7 +183,7 @@ public sealed class ListEventsTests(CheckmeApiFactory factory) : IClassFixture<C
     {
         var notifier = new ListEventNotifier(NullLogger<ListEventNotifier>.Instance);
         var listId = Guid.NewGuid();
-        using var stalled = notifier.Subscribe(listId);
+        using var stalled = notifier.Subscribe(listId)!;
 
         for (var version = 1; version <= 1000; version++)
         {
@@ -150,8 +199,8 @@ public sealed class ListEventsTests(CheckmeApiFactory factory) : IClassFixture<C
     {
         var notifier = new ListEventNotifier(NullLogger<ListEventNotifier>.Instance);
         var listId = Guid.NewGuid();
-        var gone = notifier.Subscribe(listId);
-        using var other = notifier.Subscribe(Guid.NewGuid());
+        var gone = notifier.Subscribe(listId)!;
+        using var other = notifier.Subscribe(Guid.NewGuid())!;
 
         gone.Dispose();
         gone.Dispose();
@@ -190,6 +239,20 @@ public sealed class ListEventsTests(CheckmeApiFactory factory) : IClassFixture<C
         {
             await Task.Delay(20);
         }
+    }
+
+    /// <summary>The in-memory server has no address; the gateway is on this machine.</summary>
+    private sealed class FromLoopback : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((HttpContext context, RequestDelegate nextMiddleware) =>
+            {
+                context.Connection.RemoteIpAddress = IPAddress.Loopback;
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 
     /// <summary>A client connection to the event stream, read line by line.</summary>

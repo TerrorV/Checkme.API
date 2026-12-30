@@ -9,8 +9,8 @@ public static class ServiceCollectionExtensions
 {
     /// <summary>
     /// Registers <see cref="CheckmeDbContext"/> on SQLite, with the <see cref="IListRepository"/>, the
-    /// <see cref="IPictureRepository"/> (its files are kept beside the database) and the <see cref="IStoreRepository"/>
-    /// on top of it.
+    /// <see cref="IPictureRepository"/> (its files are kept beside the database), the <see cref="IStoreRepository"/> and the
+    /// <see cref="IDocumentEraser"/> on top of it.
     /// The connection string is resolved when the context is first created, so configuration overrides
     /// applied after registration (for example in tests) take effect. Change-log retention comes from
     /// <see cref="ChangeLogOptions"/> (default 1,000 changes per list); bind it with
@@ -21,7 +21,9 @@ public static class ServiceCollectionExtensions
         Func<IServiceProvider, string> connectionString)
     {
         ArgumentNullException.ThrowIfNull(connectionString);
-        services.AddDbContext<CheckmeDbContext>((sp, options) => options.UseSqlite(connectionString(sp)));
+        services.AddDbContext<CheckmeDbContext>((sp, options) => options
+            .UseSqlite(connectionString(sp))
+            .AddInterceptors(SecureDelete.Instance));
         services.AddOptions<ChangeLogOptions>()
             .Validate(o => o.MaxChangesPerList >= 1, "ChangeLog:MaxChangesPerList must be 1 or more.");
         services.AddOptions<PictureOptions>()
@@ -35,6 +37,7 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IPictureRepository>(sp => sp.GetRequiredService<PictureRepository>());
         services.TryAddScoped<IListRepository, ListRepository>();
         services.TryAddScoped<IStoreRepository, StoreRepository>();
+        services.TryAddScoped<IDocumentEraser, DocumentEraser>();
         return services;
     }
 

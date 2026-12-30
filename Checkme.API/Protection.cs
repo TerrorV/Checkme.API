@@ -73,6 +73,9 @@ public static class Protection
             limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
                 context.Request.Path.StartsWithSegments("/health")
                     ? RateLimitPartition.GetNoLimiter("health")
+                    // The gateway calls for everybody, and always from the same address.
+                    : InternalEndpoints.IsFromGateway(context)
+                    ? RateLimitPartition.GetNoLimiter("gateway")
                     : RateLimitPartition.GetFixedWindowLimiter(
                         ClientOf(context.Connection.RemoteIpAddress),
                         _ => new FixedWindowRateLimiterOptions
@@ -106,7 +109,7 @@ public static class Protection
     /// The IPv4 address, or the first half of the IPv6 one: a connection is given all addresses with the same first
     /// half, so counting each by itself would count nothing.
     /// </summary>
-    private static string ClientOf(IPAddress? address) => address switch
+    internal static string ClientOf(IPAddress? address) => address switch
     {
         null => "unknown",
         { IsIPv4MappedToIPv6: true } => address.MapToIPv4().ToString(),

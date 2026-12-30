@@ -13,10 +13,13 @@ public sealed class ListEventNotifier(ILogger<ListEventNotifier> logger)
 {
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<Subscription, byte>> _subscribers = new();
 
-    /// <summary>Registers a subscriber for <paramref name="listId"/>. Dispose the result to remove it.</summary>
-    public Subscription Subscribe(Guid listId)
+    /// <summary>
+    /// Registers a subscriber for <paramref name="listId"/>. Dispose the result to remove it. Null when
+    /// <paramref name="client"/> has <paramref name="most"/> subscriptions to this list already.
+    /// </summary>
+    public Subscription? Subscribe(Guid listId, string client = "", int most = int.MaxValue)
     {
-        var subscription = new Subscription(this, listId);
+        var subscription = new Subscription(this, listId, client);
         // Retry if Remove dropped this set between GetOrAdd and the lock: a dropped set is never reused.
         while (true)
         {
@@ -25,6 +28,11 @@ public sealed class ListEventNotifier(ILogger<ListEventNotifier> logger)
             {
                 if (_subscribers.TryGetValue(listId, out var current) && ReferenceEquals(current, set))
                 {
+                    if (set.Keys.Count(other => other.Client == client) >= most)
+                    {
+                        return null; // the set is not empty, so whoever is in it removes it
+                    }
+
                     set[subscription] = 0;
                     return subscription;
                 }
@@ -87,13 +95,17 @@ public sealed class ListEventNotifier(ILogger<ListEventNotifier> logger)
         });
         private int _disposed;
 
-        internal Subscription(ListEventNotifier owner, Guid listId)
+        internal Subscription(ListEventNotifier owner, Guid listId, string client)
         {
             _owner = owner;
             ListId = listId;
+            Client = client;
         }
 
         public Guid ListId { get; }
+
+        /// <summary>Whose connection it is, as the rate limit tells clients apart.</summary>
+        internal string Client { get; }
 
         /// <summary>Versions published since the last read; only the newest is kept.</summary>
         public ChannelReader<int> Versions => _versions.Reader;

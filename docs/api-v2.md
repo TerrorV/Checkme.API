@@ -1,6 +1,6 @@
 # Checkme API v2 - contract
 
-Status: specified 2026-12-12 (PLAN.md decisions D2-D7); built by CM-010..015, published by CM-016 (2026-12-13); item `barcode` added by CM-060 (2026-12-21); pictures of items by CM-103 (2026-12-26). Change only through a backlog task. Consumers: the Check-me client, InventoryService.
+Status: specified 2026-12-12 (PLAN.md decisions D2-D7); built by CM-010..015, published by CM-016 (2026-12-13); item `barcode` added by CM-060 (2026-12-21); pictures of items by CM-103 (2026-12-26); internal calls and the limit on event streams by CM-141 (2026-12-30). Change only through a backlog task. Consumers: the Check-me client, InventoryService.
 
 Machine-readable form: [`openapi-v2.json`](openapi-v2.json), the document the API serves at `GET /openapi/v2.json`. A test fails when the two differ; regenerate with `CHECKME_UPDATE_OPENAPI=1 dotnet test --filter OpenApiDocumentTests` and commit it with the change to this page.
 
@@ -45,12 +45,12 @@ OpResult { opId, status: "applied" | "duplicate" | "merged" | "noop" | "rejected
 | `GET /lists/{listId}` | `200` List (removed items are not included). `404`. |
 | `POST /lists/{listId}/ops` body `{ ops: Op[] }` (1..100) | `200 { version, results: OpResult[] }`. `400` malformed, `404` unknown list. |
 | `GET /lists/{listId}/changes?since={version}` | `200 { version, changes: Change[] }`, ascending, changes with version > since. `400` when `since` is missing or negative. `404` unknown list. `410` when `since` is older than the retained log (reload the list). |
-| `GET /lists/{listId}/events` | Server-sent events. On connect and after every change: `event: version`, `data: {"version":N}`. Comment line every 25 s as heartbeat. `404` unknown list. |
+| `GET /lists/{listId}/events` | Server-sent events. On connect and after every change: `event: version`, `data: {"version":N}`. Comment line every 25 s as heartbeat. `404` unknown list. `429` with `Retry-After` when the address has 20 streams of this list open already (rule 14). |
 | `PUT /lists/{listId}/pictures/{pictureId}` body: the picture's bytes | `201` stored, `Location`; `200` when the list has this very picture under this ID already (a repeated request). No body. `400` empty GUID. `404` unknown list. `409` with `reason`: `picture_exists` (the ID belongs to another picture of the list) or `pictures_full` (rule 13). `413` over 1 MB (1,048,576 bytes). `415` neither JPEG nor WebP. |
 | `GET /lists/{listId}/pictures/{pictureId}` | `200` the bytes as they were sent, `Content-Type: image/jpeg` or `image/webp`. `404` unknown list or picture. |
 | `GET /health` (no prefix) | `200` when the database is reachable. Not rate limited. |
 
-A list or picture id that is not a GUID gets the same `404` as an unknown one. Every `/api/v2` call can also answer `429` (rate limit, with `Retry-After`), and one with a body `413` (over 256 KB; a picture: over 1 MB).
+A list or picture id that is not a GUID gets the same `404` as an unknown one. No call here deletes a list: that is for the gateway ("Internal calls"). Every `/api/v2` call can also answer `429` (rate limit, with `Retry-After`), and one with a body `413` (over 256 KB; a picture: over 1 MB).
 
 ## Pictures
 
@@ -75,4 +75,16 @@ An item gets a picture in two steps: `PUT` the bytes under a new GUID made by th
 10. Limits: 2,000 live items per list (an `add` that would create one more is `rejected`, reason `list_full`; a merge is still allowed); request body 256 KB, for a picture 1 MB (`413`); rate limit per client IP (`429`). Browser callers need their origin in `Cors:AllowedOrigins`.
 11. `setPicture` with a picture the list does not have: `rejected`, reason `picture_not_found`. The result is kept like any other (rule 2): upload the picture again, then send a new op.
 12. A removed item has no picture: the `item` of its `removed` change names none. A picture that was uploaded but not given to an item within 24 hours is deleted.
-13. The pictures of a list take at most 50 MB together, those not yet given to an item included, so replacing one needs room for both (`Pictures:MaxBytesPerList`, default 52,428,800).
+13. The pictures of a list take at most 50 MB together, those not yet given to an item included, so replacing one needs room for both (`Pictures:MaxBytesPerList`, default 52,428,800). With accounts on, the gateway has a limit for all lists of a party too and answers it the same way, `409` with `reason: "pictures_full"` ([accounts-v1.md](accounts-v1.md), "Limits").
+14. At most 20 event streams of one list are open at a time from one client IP (`Events:MaxPerClientAndList`); one more is a `429`. Each open tab or app has one, and everybody behind the same router shares the address. A client that is refused goes on with polling and tries again later. A stream counts until it is closed; one whose client is gone without a word is noticed at a heartbeat.
+
+## Internal calls
+
+For the gateway only, which forwards no call to these paths; they are not in `openapi-v2.json`. They need `X-Api-Key` with the key in `Access:ApiKey`: a wrong or missing one is a `401`, and without a configured key all of `/api/internal` is a `404`. Whoever has the key can delete any list whose ID they know. The IDs are in the body, so that they are in no log. With the right key these calls do not count towards the rate limit. A body over 256 KB is a `413`.
+
+| Call | Result |
+| --- | --- |
+| `POST /api/internal/delete-documents { lists: guid[], stores: guid[] }` | `204`: nothing of these lists and stores is left, neither items, changes and ops nor pictures, and their names are in the database's files no more. What does not exist counts as deleted. `503` when not everything could be deleted, for example while somebody was reading the database: what could be is, and the call has to be repeated. `400` when a field is absent. |
+| `POST /api/internal/picture-bytes { lists: guid[], except?: { list: guid, picture: guid } }` | `200 { bytes: long }`: what the pictures of these lists take together, counted as in rule 13, without the picture named in `except`. `400` when `lists` is absent. |
+
+A list that was deleted can be created again under its ID by anyone who may create lists; the gateway lets nobody do that with one of a deleted party.

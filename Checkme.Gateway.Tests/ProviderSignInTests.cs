@@ -120,6 +120,8 @@ public sealed class ProviderSignInTests : IAsyncLifetime
     [InlineData("zlatomira@mail.example", true, "New member")]
     [InlineData("Zlatomira", false, "Zlatomira")]
     [InlineData("  Zlatomira ", true, "Zlatomira")]
+    [InlineData("Zla\r\ntomira\u202E", true, "Zla  tomira")]
+    [InlineData("\u200F\n", true, "New member")]
     [InlineData("0123456789012345678901234567890123456789012345678901234567890123456789", true, "012345678901234567890123456789012345678901234567890123456789")]
     [InlineData("01234567890123456789012345678901234567890123456789012345678😀", true, "01234567890123456789012345678901234567890123456789012345678")]
     public async Task The_first_display_name_fits_and_is_no_email_address(string? name, bool inIdToken, string expected)
@@ -373,7 +375,7 @@ public sealed class ProviderSignInTests : IAsyncLifetime
     public async Task Behind_a_proxy_the_public_address_is_used_and_every_cookie_is_secure()
     {
         _provider.Issuer = "https://idp.example";
-        using var host = Host(("Accounts:PublicOrigin", Public), ("Accounts:AllowInsecureHttp", null), ("Accounts:Providers:google:Authority", "https://idp.example"));
+        using var host = Host(("Accounts:PublicOrigin", Public), ("Accounts:CheckmeApiKey", "the-key"), ("Accounts:AllowInsecureHttp", null), ("Accounts:Providers:google:Authority", "https://idp.example"));
         var browser = new TestBrowser(host);
 
         using var there = await browser.Get("/accounts/v1/signin/google");
@@ -401,7 +403,7 @@ public sealed class ProviderSignInTests : IAsyncLifetime
     [Fact]
     public async Task Facebook_signs_in_with_the_id_and_the_name_and_asks_for_no_email_address()
     {
-        using var host = Host([("Accounts:PublicOrigin", Public), ("Accounts:AllowInsecureHttp", null), ("Accounts:Providers:google:Authority", "https://idp.example"), .. Facebook()]);
+        using var host = Host([("Accounts:PublicOrigin", Public), ("Accounts:CheckmeApiKey", "the-key"), ("Accounts:AllowInsecureHttp", null), ("Accounts:Providers:google:Authority", "https://idp.example"), .. Facebook()]);
         var browser = new TestBrowser(host);
 
         using var there = await browser.Get("/accounts/v1/signin/facebook?returnUrl=%2F%23%2Fs%2F42");
@@ -464,7 +466,7 @@ public sealed class ProviderSignInTests : IAsyncLifetime
     public void A_provider_configured_wrongly_stops_the_start(string key, string? value, string message)
     {
         using var host = Host(
-            ("Accounts:PublicOrigin", Public), ("Accounts:AllowInsecureHttp", null),
+            ("Accounts:PublicOrigin", Public), ("Accounts:CheckmeApiKey", "the-key"), ("Accounts:AllowInsecureHttp", null),
             ("Accounts:Providers:google:Authority", "https://idp.example"), (key, value));
 
         var error = Assert.Throws<InvalidOperationException>(() => host.Browser());

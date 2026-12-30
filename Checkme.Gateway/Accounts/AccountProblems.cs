@@ -44,6 +44,16 @@ internal static class AccountProblems
     public static IResult TooManyDocuments() =>
         Problem(StatusCodes.Status409Conflict, "too_many_documents", "There is no room for another list or store.");
 
+    /// <summary>Also with the <c>reason</c> by which clients know the same refusal of Checkme.API (api-v2.md rule 13).</summary>
+    public static IResult PicturesFull() => Results.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "The picture was not stored.",
+        detail: "There is no room for this picture: the pictures of the household or business would take too much space.",
+        extensions: new Dictionary<string, object?> { ["code"] = "pictures_full", ["reason"] = "pictures_full" });
+
+    /// <summary>As the reverse proxy answers when it cannot reach a service, but with a <c>code</c>.</summary>
+    public static IResult ServiceUnavailable() => Problem(StatusCodes.Status502BadGateway, "service_unavailable", "The service does not answer. Retry later.");
+
     /// <summary>With <see cref="SetRetryAfter"/>.</summary>
     public static IResult ExportUnavailable() =>
         Problem(StatusCodes.Status503ServiceUnavailable, "export_unavailable", "The data cannot be read now. Retry later.");

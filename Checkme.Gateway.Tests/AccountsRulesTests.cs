@@ -394,6 +394,7 @@ public sealed class AccountsRulesTests
         ("Accounts:PublicOrigin", "https://app.example"),
         ("Accounts:AllowInsecureHttp", null),
         ("Accounts:TestSignIn", null),
+        ("Accounts:CheckmeApiKey", "the-key"),
         .. settings,
     ]);
 

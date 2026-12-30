@@ -61,6 +61,15 @@ public sealed partial class AccountsSettings
     public required string? InventoryApiKey { get; init; }
 
     /// <summary>
+    /// Checkme.API's API key (its <c>Access:ApiKey</c>), for the gateway's own calls to it. Null: what is in the documents of
+    /// deleted parties stays there until there is one. At a public address there has to be one.
+    /// </summary>
+    public required string? CheckmeApiKey { get; init; }
+
+    /// <summary>Nobody opens a list or store that no party has registered. While false, whoever has its id does.</summary>
+    public required bool CloseUnregistered { get; init; }
+
+    /// <summary>
     /// InventoryService knows the role <c>staff</c> and decides what they may do. While false the gateway refuses every
     /// inventory call of staff: a version that does not know the role would treat them as members.
     /// </summary>
@@ -144,9 +153,21 @@ public sealed partial class AccountsSettings
             throw Refused("Accounts:Exports:KeepFreeBytes must be a number of bytes, 0 or more.");
         }
 
+        var checkmeApiKey = ReadApiKey(section, "CheckmeApiKey");
+        if (isPublic && checkmeApiKey is null)
+        {
+            throw Refused($"Accounts:CheckmeApiKey is not configured, and Accounts:PublicOrigin ({origin}) is a public address. Without Checkme.API's Access:ApiKey the lists, stores and pictures of deleted accounts would stay.");
+        }
+
         var defaultPlan = ReadDefaultPlan(section["DefaultPlan"]);
         // Where only friends come in, or everyone may have everything, there is no limit that nobody asked for.
         var limited = isPublic && defaultPlan != PartyPlan.Unlimited;
+        var pictureBytes = ReadLimit("PictureBytesPerParty", 500L * 1024 * 1024, long.MaxValue);
+        if (pictureBytes is not null && checkmeApiKey is null)
+        {
+            throw Refused("Accounts:Limits:PictureBytesPerParty needs Accounts:CheckmeApiKey: only Checkme.API knows how much there is.");
+        }
+
         return new AccountsSettings
         {
             PublicOrigin = origin,
@@ -154,27 +175,30 @@ public sealed partial class AccountsSettings
             TestSignIn = testSignIn,
             Providers = providers,
             ConnectionString = connectionString,
-            InventoryApiKey = ReadInventoryApiKey(section["InventoryApiKey"]),
+            InventoryApiKey = ReadApiKey(section, "InventoryApiKey"),
+            CheckmeApiKey = checkmeApiKey,
+            CloseUnregistered = section.GetValue("CloseUnregistered", false),
             StaffInventory = section.GetValue("StaffInventory", false),
             DefaultPlan = defaultPlan,
             Limits = new AccountLimits(
-                PartiesPerOwner: ReadLimit("PartiesPerOwner", 10),
-                NewPartiesPerDay: ReadLimit("NewPartiesPerDay", 5),
-                DocumentsPerParty: ReadLimit("DocumentsPerParty", 1000)),
-            SignInsPerHour = ReadLimit("SignInsPerHour", 100),
-            NewAccountsPerHour = ReadLimit("NewAccountsPerHour", 20),
+                PartiesPerOwner: (int?)ReadLimit("PartiesPerOwner", 10),
+                NewPartiesPerDay: (int?)ReadLimit("NewPartiesPerDay", 5),
+                DocumentsPerParty: (int?)ReadLimit("DocumentsPerParty", 1000),
+                PictureBytesPerParty: pictureBytes),
+            SignInsPerHour = (int?)ReadLimit("SignInsPerHour", 100),
+            NewAccountsPerHour = (int?)ReadLimit("NewAccountsPerHour", 20),
             RateLimitPermits = permits,
             RateLimitWindow = window,
             ExportFolder = ReadExportFolder(section["Exports:Folder"], connectionString),
             ExportKeepFreeBytes = keepFree,
         };
 
-        int? ReadLimit(string name, int usual)
+        long? ReadLimit(string name, long usual, long most = int.MaxValue)
         {
             var configured = section[$"Limits:{name}"]?.Trim();
             return string.IsNullOrEmpty(configured) ? (limited ? usual : null)
                 : configured == Unlimited ? null
-                : int.TryParse(configured, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0 ? number
+                : long.TryParse(configured, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0 && number <= most ? number
                 : throw Refused($"Accounts:Limits:{name} must be a whole number of 1 or more, or the word {Unlimited}.");
         }
     }
@@ -196,8 +220,9 @@ public sealed partial class AccountsSettings
         return Path.Combine(Path.GetDirectoryName(database)!, Path.GetFileNameWithoutExtension(database) + "-exports");
     }
 
-    private static string? ReadInventoryApiKey(string? configured)
+    private static string? ReadApiKey(IConfigurationSection section, string name)
     {
+        var configured = section[name];
         if (string.IsNullOrWhiteSpace(configured))
         {
             return null;
@@ -206,7 +231,7 @@ public sealed partial class AccountsSettings
         var key = configured.Trim();
         return key.All(c => c is > ' ' and <= '~')
             ? key
-            : throw Refused("Accounts:InventoryApiKey is sent as a header and can only have printable ASCII characters without spaces.");
+            : throw Refused($"Accounts:{name} is sent as a header and can only have printable ASCII characters without spaces.");
     }
 
     private static ProviderSettings ReadProvider(IConfigurationSection section, bool allowInsecureHttp)

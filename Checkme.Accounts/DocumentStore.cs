@@ -126,9 +126,43 @@ public sealed class DocumentStore(AccountsDbContext db, AccountLimits limits, Ti
         await db.Documents
             .Where(d => d.Id == documentId)
             .Select(d => new DocumentGrant(
-                d.Kind, d.Access, d.Ended, db.Members.Any(m => m.PartyId == d.PartyId && m.AccountId == accountId
+                d.PartyId, d.Kind, d.Access, d.Ended, db.Members.Any(m => m.PartyId == d.PartyId && m.AccountId == accountId
                     && (m.Role == PartyRole.Owner || m.Role == PartyRole.Member))))
             .SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>The party's lists, ended ones included. Not for callers from outside.</summary>
+    public async Task<IReadOnlyList<Guid>> ListIdsAsync(Guid partyId, CancellationToken cancellationToken) =>
+        await db.Documents
+            .Where(d => d.PartyId == partyId && d.Kind == DocumentKind.List)
+            .Select(d => d.Id)
+            .ToListAsync(cancellationToken);
+
+    /// <summary>The deleted parties whose documents Checkme.API is not known to have deleted.</summary>
+    public async Task<IReadOnlyList<Guid>> ListPartiesWithContentsToDeleteAsync(CancellationToken cancellationToken) =>
+        await db.DeletedParties.Where(p => !p.ContentsDeleted).Select(p => p.Id).ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// The documents of a deleted party, whose contents are to be deleted. Null when there is nothing to do: the party is
+    /// not deleted, or it is known to be done.
+    /// </summary>
+    public async Task<IReadOnlyList<(Guid Id, DocumentKind Kind)>?> FindContentsToDeleteAsync(Guid partyId, CancellationToken cancellationToken)
+    {
+        if (!await db.DeletedParties.AnyAsync(p => p.Id == partyId && !p.ContentsDeleted, cancellationToken))
+        {
+            return null;
+        }
+
+        var documents = await db.Documents
+            .Where(d => d.PartyId == partyId)
+            .Select(d => new { d.Id, d.Kind })
+            .ToListAsync(cancellationToken);
+        return documents.ConvertAll(d => (d.Id, d.Kind));
+    }
+
+    /// <summary>Checkme.API has deleted what was in the documents of this deleted party.</summary>
+    public Task ConfirmContentsDeletedAsync(Guid partyId, CancellationToken cancellationToken) =>
+        db.DeletedParties.Where(p => p.Id == partyId)
+            .ExecuteUpdateAsync(set => set.SetProperty(p => p.ContentsDeleted, true), cancellationToken);
 
     /// <summary>A party's documents are for its owners and members.</summary>
     private static PartyAccess Access(PartyRole? role) => role switch

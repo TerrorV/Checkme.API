@@ -30,13 +30,16 @@ public sealed class InventoryServiceProcess : ServiceProcess
         ? configured
         : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../InventoryService"));
 
+    /// <summary>One for the whole run: test classes run at the same time, and two builds would be in each other's way.</summary>
+    private static readonly Lazy<Task<string>> Build = new(BuildAsync);
+
     private InventoryServiceProcess(Started started)
         : base(started)
     {
     }
 
     public static async Task<InventoryServiceProcess> StartAsync(string checkmeAddress) =>
-        new(await StartAsync(await BuildAsync(), new()
+        new(await StartAsync(await Build.Value, new()
         {
             ["Access__ApiKey"] = ApiKey,
             ["Parties__Folder"] = "parties", // in the process's own folder

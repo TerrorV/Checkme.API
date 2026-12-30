@@ -302,8 +302,8 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ac
     }
 
     /// <summary>
-    /// Deletes the party with its members and invitations and ends its documents, for good. Its stock is still to be
-    /// deleted then: <see cref="InventoryStore"/>.
+    /// Deletes the party with its members and invitations and ends its documents, for good. Its stock and what is in its
+    /// documents are still to be deleted then: <see cref="InventoryStore"/>, <see cref="DocumentStore"/>.
     /// </summary>
     public async Task<PartyAccess> DeleteAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken)
     {

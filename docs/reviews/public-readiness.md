@@ -66,6 +66,14 @@ The gateway's own routes are also in a test for each role that fails when a rout
 | Someone with IPv6 has 2^64 addresses, each counted by itself, also in Checkme.API | Counted by the first 64 bits |
 | A picture over the limit was a `502` through the gateway, because Checkme.API cut the connection. A client may take that for a server that is down and try again | `413`, with a test |
 
+## Done since, with CM-141
+
+Points 1, 4 and 6 below, as far as Checkme.API is concerned, and the event streams and names of "Can wait": deleting a party or an account
+deletes what was in its lists and stores; `Accounts:CloseUnregistered` closes those without a party (**off by default, to be switched on
+here**); a party's pictures have a limit, 500 MiB at a public address; 20 event streams for each address and list; names refuse line breaks and
+characters that turn the direction of writing. The gateway does not start at a public address without `Accounts:CheckmeApiKey`. Still open of
+point 6: the limits in InventoryService and on calls by those who are signed in.
+
 ## Before the address is public: for the lead
 
 1. **Contents are never deleted.** Checkme.API has no call to delete a list or store. Ending one, deleting a household or deleting an account only

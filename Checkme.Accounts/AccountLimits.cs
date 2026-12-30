@@ -4,7 +4,9 @@ namespace Checkme.Accounts;
 /// <param name="PartiesPerOwner">Parties of which one account is an owner.</param>
 /// <param name="NewPartiesPerDay">Parties one person makes within 24 hours, those deleted since included.</param>
 /// <param name="DocumentsPerParty">Documents of one party, ended ones included: what is in them is still stored.</param>
-public sealed record AccountLimits(int? PartiesPerOwner = null, int? NewPartiesPerDay = null, int? DocumentsPerParty = null)
+/// <param name="PictureBytesPerParty">What the pictures in the lists of one party take together, ended lists included.</param>
+public sealed record AccountLimits(
+    int? PartiesPerOwner = null, int? NewPartiesPerDay = null, int? DocumentsPerParty = null, long? PictureBytesPerParty = null)
 {
     /// <summary>What <see cref="NewPartiesPerDay"/> calls a day.</summary>
     internal static readonly TimeSpan Day = TimeSpan.FromDays(1);

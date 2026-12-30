@@ -14,6 +14,9 @@ internal static class DocumentGate
 {
     private const string Api = "/api/v2";
 
+    /// <summary>What Checkme.API takes at most (api-v2.md); for an upload that does not say how long it is.</summary>
+    private const long MaxPictureBytes = 1024 * 1024;
+
     /// <summary>Goes after the session is known and before the call is forwarded.</summary>
     public static async Task Middleware(HttpContext context, RequestDelegate next)
     {
@@ -64,33 +67,66 @@ internal static class DocumentGate
         }
 
         context.Request.Path = string.Join('/', [$"{Api}/{collection}/{id}", .. call]);
-        return await RefuseOpeningAsync(context, kind, id);
+        var (refusal, partyId) = await RefuseOpeningAsync(context, kind, id);
+        return refusal is null && partyId is not null && kind == DocumentKind.List && HttpMethods.IsPut(context.Request.Method)
+            && call is [var pictures, var picture] && pictures.Equals("pictures", StringComparison.OrdinalIgnoreCase)
+            && Guid.TryParse(picture, out var pictureId)
+                ? await RefusePictureAsync(context, partyId.Value, id, pictureId)
+                : refusal;
     }
 
-    private static async Task<IResult?> RefuseOpeningAsync(HttpContext context, DocumentKind kind, Guid id)
+    /// <summary>
+    /// Is there room for one more picture in the lists of the party ("Limits")? Checkme.API knows nothing of parties, so it
+    /// is asked for what their pictures take. This one does not count: it may be a repeated request.
+    /// </summary>
+    private static async Task<IResult?> RefusePictureAsync(HttpContext context, Guid partyId, Guid listId, Guid pictureId)
     {
-        var session = context.Features.Get<Session>();
-        var grant = await FindGrantAsync(context, id, session);
-        if (grant is null)
-        {
-            return null; // made before accounts: the id is the secret
-        }
-
-        if (grant.Ended || grant.Kind != kind)
-        {
-            return AccountProblems.NotFound();
-        }
-
-        if (grant.Access == DocumentAccess.Link)
+        if (context.RequestServices.GetRequiredService<AccountsSettings>().Limits.PictureBytesPerParty is not { } most)
         {
             return null;
         }
 
-        // From here on the session is what opens the document, so rule 2 applies.
-        return session is null ? AccountProblems.SignedOut()
-            : !IsRead(context.Request.Method) && !AccountEndpoints.IsFromApp(context) ? AccountProblems.BadOrigin()
-            : !grant.CallerIsMember ? AccountProblems.NotFound()
-            : null;
+        var lists = await context.RequestServices.GetRequiredService<DocumentStore>().ListIdsAsync(partyId, context.RequestAborted);
+        var checkme = context.RequestServices.GetRequiredService<CheckmeInternal>();
+        if (await checkme.GetPictureBytesAsync(lists, listId, pictureId, context.RequestAborted) is not { } used)
+        {
+            return AccountProblems.ServiceUnavailable();
+        }
+
+        return used + (context.Request.ContentLength ?? MaxPictureBytes) > most ? AccountProblems.PicturesFull() : null;
+    }
+
+    /// <summary>Null when the call may go on, and the party that has registered the document, if any.</summary>
+    private static async Task<(IResult? Refusal, Guid? PartyId)> RefuseOpeningAsync(HttpContext context, DocumentKind kind, Guid id)
+    {
+        var session = context.Features.Get<Session>();
+        var grant = await FindGrantAsync(context, id, session);
+        return (Refuse(), grant?.PartyId);
+
+        IResult? Refuse()
+        {
+            if (grant is null)
+            {
+                // Made before accounts: the id is the secret, unless the operator has closed these.
+                return context.RequestServices.GetRequiredService<AccountsSettings>().CloseUnregistered ? AccountProblems.NotFound() : null;
+            }
+
+            if (grant.Ended || grant.Kind != kind)
+            {
+                return AccountProblems.NotFound();
+            }
+
+            if (grant.Access == DocumentAccess.Link)
+            {
+                return null;
+            }
+
+            // From here on the session is what opens the document, so rule 2 applies.
+            return session is null ? AccountProblems.SignedOut()
+                : !IsRead(context.Request.Method) && !AccountEndpoints.IsFromApp(context) ? AccountProblems.BadOrigin()
+                : !grant.CallerIsMember ? AccountProblems.NotFound()
+                : null;
+        }
     }
 
     private static async Task<IResult?> RefuseCreatingAsync(HttpContext context, DocumentKind kind)
@@ -122,9 +158,20 @@ internal static class DocumentGate
             return problem;
         }
 
-        if (body.Id is not { } id
-            || await FindGrantAsync(context, id, session) is not { Ended: false, CallerIsMember: true } grant
-            || grant.Kind != kind)
+        if (body.Id is not { } id)
+        {
+            return AccountProblems.NotRegistered();
+        }
+
+        // From before the check until the answer, see CreatingCalls. If the party goes in between, the check says so.
+        var creating = context.RequestServices.GetRequiredService<CreatingCalls>();
+        creating.Begin(id);
+        context.Response.OnCompleted(() =>
+        {
+            creating.End(id);
+            return Task.CompletedTask;
+        });
+        if (await FindGrantAsync(context, id, session) is not { Ended: false, CallerIsMember: true } grant || grant.Kind != kind)
         {
             return AccountProblems.NotRegistered();
         }

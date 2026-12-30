@@ -155,14 +155,14 @@ public sealed record DocumentRequest(Guid Id, DocumentKind Kind, string Name, Do
 {
     public const int MaxNameLength = 100;
 
-    /// <summary>The trimmed name, or null when it has not 1 to <see cref="MaxNameLength"/> characters.</summary>
-    public static string? NormalizeName(string? name) =>
-        name?.Trim() is { Length: >= 1 and <= MaxNameLength } trimmed ? trimmed : null;
+    /// <summary>The trimmed name, or null when it is none: <see cref="AccountNames.Normalize(string?, int)"/>.</summary>
+    public static string? NormalizeName(string? name) => AccountNames.Normalize(name, MaxNameLength);
 }
 
 /// <summary>A registered document as seen by one caller, who may be nobody known.</summary>
+/// <param name="PartyId">The party that has registered it.</param>
 /// <param name="CallerIsMember">The caller is an owner or a member of its party. Staff do not count: its documents are not theirs.</param>
-public sealed record DocumentGrant(DocumentKind Kind, DocumentAccess Access, bool Ended, bool CallerIsMember);
+public sealed record DocumentGrant(Guid PartyId, DocumentKind Kind, DocumentAccess Access, bool Ended, bool CallerIsMember);
 
 /// <summary>A valid session. Its token is known to the browser only.</summary>
 /// <param name="Renewed">The session was just extended, so the browser's cookie has to be extended too.</param>
@@ -171,22 +171,28 @@ public sealed record Session(Guid Id, Guid AccountId, bool Renewed);
 /// <summary>A session just begun; <paramref name="Token"/> goes into the cookie and is not stored.</summary>
 public sealed record NewSession(Guid Id, Guid AccountId, string Token);
 
-/// <summary>The length rule for display names and party names.</summary>
+/// <summary>The rules for display names, party names and names of documents (accounts-v1.md, "Names").</summary>
 public static class AccountNames
 {
     public const int MaxLength = 60;
 
-    /// <summary>The trimmed name, or null when it has not 1 to <see cref="MaxLength"/> characters.</summary>
-    public static string? Normalize(string? name) =>
-        name?.Trim() is { Length: >= 1 and <= MaxLength } trimmed ? trimmed : null;
+    /// <summary>
+    /// The trimmed name, or null when it has not 1 to <paramref name="maxLength"/> characters or has one that no name may
+    /// have. With those it could look like another name, for example in an invitation.
+    /// </summary>
+    public static string? Normalize(string? name, int maxLength = MaxLength) =>
+        name?.Trim() is { Length: >= 1 } trimmed && trimmed.Length <= maxLength && !trimmed.Any(c => BreaksLine(c) || TurnsDirection(c))
+            ? trimmed
+            : null;
 
     /// <summary>
-    /// The first display name of someone a provider calls <paramref name="name"/>: cut to length, and a stand-in when
-    /// there is none or when it is an e-mail address, which some providers use as a name and we do not keep.
+    /// The first display name of someone a provider calls <paramref name="name"/>: without the characters no name may have,
+    /// cut to length, and a stand-in when there is none or when it is an e-mail address, which some providers use as a name
+    /// and we do not keep.
     /// </summary>
     public static string FromProvider(string? name)
     {
-        var trimmed = name?.Trim() ?? "";
+        var trimmed = string.Concat((name ?? "").Where(c => !TurnsDirection(c)).Select(c => BreaksLine(c) ? ' ' : c)).Trim();
         if (trimmed.Length > MaxLength)
         {
             // Not through the middle of a character made of two code units.
@@ -195,4 +201,11 @@ public static class AccountNames
 
         return trimmed.Length == 0 || trimmed.Contains('@') ? "New member" : trimmed;
     }
+
+    /// <summary>Line breaks, tabs and all other control characters, and Unicode's own line and paragraph separators.</summary>
+    private static bool BreaksLine(char c) => char.IsControl(c) || c is '\u2028' or '\u2029';
+
+    /// <summary>Unicode's <c>Bidi_Control</c>: marks, embeddings, overrides and isolates. Hebrew and Arabic need none of them.</summary>
+    private static bool TurnsDirection(char c) =>
+        c is '\u061C' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
 }

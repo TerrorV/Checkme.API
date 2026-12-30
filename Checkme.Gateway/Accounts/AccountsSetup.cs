@@ -40,7 +40,10 @@ public static partial class AccountsSetup
             };
         });
         services.AddSingleton<PartyCalls>();
+        services.AddSingleton<CreatingCalls>();
         services.AddSingleton<InventorySync>();
+        services.AddSingleton<CheckmeInternal>();
+        services.AddSingleton<ContentsSync>();
         services.AddSingleton<ExportFiles>();
         services.AddSingleton<PartyExporter>();
         services.AddHostedService(provider => provider.GetRequiredService<PartyExporter>());
@@ -48,6 +51,11 @@ public static partial class AccountsSetup
         {
             services.AddHostedService(provider => provider.GetRequiredService<InventorySync>());
             proxy.LoadFromMemory([InventoryGate.Route], []);
+        }
+
+        if (settings.CheckmeApiKey is not null)
+        {
+            services.AddHostedService(provider => provider.GetRequiredService<ContentsSync>());
         }
 
         proxy.AddTransforms(transforms => transforms.AddRequestTransform(SessionCookie.RemoveFromForwardedCall));
@@ -74,6 +82,11 @@ public static partial class AccountsSetup
             LogNoInventory(logger);
         }
 
+        if (settings.CheckmeApiKey is null)
+        {
+            LogNoDeleting(logger);
+        }
+
         app.UseRateLimiter();
         app.Use(app.Services.GetRequiredService<SessionCookie>().Middleware);
         app.UseProviderSignIn(settings);
@@ -92,4 +105,8 @@ public static partial class AccountsSetup
     [LoggerMessage(EventId = 3, Level = LogLevel.Information,
         Message = "Accounts:InventoryApiKey is not set: there is no inventory.")]
     private static partial void LogNoInventory(ILogger logger);
+
+    [LoggerMessage(EventId = 4, Level = LogLevel.Warning,
+        Message = "Accounts:CheckmeApiKey is not set: what is in the lists and stores of deleted households stays in Checkme.API. It is deleted once there is a key.")]
+    private static partial void LogNoDeleting(ILogger logger);
 }

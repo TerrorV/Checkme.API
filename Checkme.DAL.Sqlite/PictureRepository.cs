@@ -84,6 +84,21 @@ public sealed partial class PictureRepository(
             : null;
     }
 
+    public async Task<long> GetSizeAsync(
+        IReadOnlyCollection<Guid> lists, Guid? exceptList, Guid? exceptId, CancellationToken cancellationToken = default)
+    {
+        var counted = db.Pictures.Where(p => lists.Contains(p.ListId) && !(p.ListId == exceptList && p.Id == exceptId));
+        var used = await counted.Where(p => p.DeleteAfter == null).SumAsync(p => p.Size, cancellationToken);
+
+        // SQLite has no order for DateTimeOffset, so the times are compared here. Few rows have one.
+        var now = clock.GetUtcNow();
+        var waiting = await counted
+            .Where(p => p.DeleteAfter != null)
+            .Select(p => new { p.DeleteAfter, p.Size })
+            .ToListAsync(cancellationToken);
+        return used + waiting.Where(p => p.DeleteAfter > now).Sum(p => p.Size);
+    }
+
     public Task DeleteExpiredAsync(CancellationToken cancellationToken = default) =>
         DeleteExpiredAsync(listId: null, cancellationToken);
 

@@ -90,6 +90,48 @@ public sealed class AccountEndpointsTests : IDisposable
         Assert.Equal(0, await _host.WithDatabase(db => db.Accounts.CountAsync()));
     }
 
+    // ---- Names (CM-141)
+
+    [Theory]
+    [InlineData("Our\nhome")]
+    [InlineData("Our\r\nhome")]
+    [InlineData("Our\thome")]
+    [InlineData("Our\u0085home")]
+    [InlineData("Our\u2028home")]
+    [InlineData("Our\u2029home")]
+    [InlineData("Our\0home")]
+    [InlineData("Our \u202Eemoh")]
+    [InlineData("Our \u2067home\u2069")]
+    [InlineData("\u200FOur home")]
+    [InlineData("Our home\u061C")]
+    public async Task No_name_breaks_the_line_or_turns_the_direction_of_writing(string name)
+    {
+        await (await AccountsHost.SignIn(_host.Browser(), name)).IsProblem(HttpStatusCode.BadRequest, "invalid");
+        var anna = await _host.SignedIn("Anna");
+        var party = $"{Parties}/{(await (await anna.PostAsJsonAsync(Parties, new { name = "Home" })).Json(HttpStatusCode.Created)).GetProperty("id")}";
+
+        await (await anna.PatchAsJsonAsync("/accounts/v1/me", new { displayName = name })).IsProblem(HttpStatusCode.BadRequest, "invalid");
+        await (await anna.PostAsJsonAsync(Parties, new { name })).IsProblem(HttpStatusCode.BadRequest, "invalid");
+        await (await anna.PatchAsJsonAsync(party, new { name })).IsProblem(HttpStatusCode.BadRequest, "invalid");
+        await (await anna.PutAsJsonAsync($"{party}/documents/{Guid.NewGuid()}", new { kind = "store", name, access = "link" }))
+            .IsProblem(HttpStatusCode.BadRequest, "invalid");
+    }
+
+    [Theory]
+    [InlineData("Семейство Иванови")]
+    [InlineData("המשפחה שלנו 2")]
+    [InlineData("بيتنا")]
+    [InlineData("👨‍👩‍👧 & Co. <b>")]
+    [InlineData("\n Our home \n")] // trimmed before anything else
+    public async Task Every_other_name_is_fine(string name)
+    {
+        var anna = await _host.SignedIn("Anna");
+
+        var party = await (await anna.PostAsJsonAsync(Parties, new { name })).Json(HttpStatusCode.Created);
+
+        Assert.Equal(name.Trim(), party.GetProperty("name").GetString());
+    }
+
     // ---- Without a session, and paths that do not exist
 
     [Fact]

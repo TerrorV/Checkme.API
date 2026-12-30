@@ -14,6 +14,8 @@ public sealed class SqliteDatabase(Action<IServiceCollection>? configure = null)
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"checkme-dal-test-{Guid.NewGuid():N}.db");
     private ServiceProvider? _services;
 
+    public string FilePath => _path;
+
     /// <summary>Where the pictures are; made with the first one.</summary>
     public string PictureFolder => Path.ChangeExtension(_path, null) + "-pictures";
 

@@ -246,7 +246,13 @@ public sealed class PlanTests : IAsyncLifetime
     public async Task A_name_cannot_steer_the_operators_terminal()
     {
         var anna = await _host.SignedIn("Anna");
-        await (await anna.PostAsJsonAsync(Parties, new { name = "A\u001b[2J\nB‮C👨‍👩‍👧" })).Json(HttpStatusCode.Created);
+        await CreateParty(anna);
+        await _host.WithDatabase(async db =>
+        {
+            // Refused since CM-141, but one from before may still be there.
+            (await db.Parties.SingleAsync()).Name = "A\u001b[2J\nB‮C👨‍👩‍👧";
+            return await db.SaveChangesAsync();
+        });
 
         var output = (await Command()).Output;
 
@@ -287,6 +293,7 @@ public sealed class PlanTests : IAsyncLifetime
         {
             ["Accounts:Enabled"] = "true",
             ["Accounts:PublicOrigin"] = "https://app.example",
+            ["Accounts:CheckmeApiKey"] = "the-key",
             ["ConnectionStrings:Accounts"] = $"Data Source={databasePath}",
         }).Build();
         var (output, error) = (new StringWriter(), new StringWriter());

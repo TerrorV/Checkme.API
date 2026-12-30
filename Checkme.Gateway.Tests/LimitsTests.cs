@@ -297,9 +297,9 @@ public sealed class LimitsTests : IAsyncLifetime
     public void The_usual_limits_are_for_a_public_address_where_not_every_party_is_unlimited(string origin, string? plan, bool limited)
     {
         using var host = new AccountsHost(
-            ("Accounts:PublicOrigin", origin), ("Accounts:DefaultPlan", plan), ("Accounts:AllowInsecureHttp", null), ("Accounts:TestSignIn", null));
+            ("Accounts:CheckmeApiKey", "the-key"), ("Accounts:PublicOrigin", origin), ("Accounts:DefaultPlan", plan), ("Accounts:AllowInsecureHttp", null), ("Accounts:TestSignIn", null));
 
-        Assert.Equal(limited ? new AccountLimits(10, 5, 1000) : new AccountLimits(), Settings(host).Limits);
+        Assert.Equal(limited ? new AccountLimits(10, 5, 1000, 524_288_000) : new AccountLimits(), Settings(host).Limits);
         Assert.Equal(limited ? (100, 20) : (null, (int?)null), (Settings(host).SignInsPerHour, Settings(host).NewAccountsPerHour));
     }
 
@@ -310,15 +310,17 @@ public sealed class LimitsTests : IAsyncLifetime
         Assert.Equal(new AccountLimits(PartiesPerOwner: 3), Settings(on).Limits);
 
         using var off = new AccountsHost(
-            ("Accounts:PublicOrigin", "https://app.example"), ("Accounts:AllowInsecureHttp", null), ("Accounts:TestSignIn", null),
+            ("Accounts:CheckmeApiKey", "the-key"), ("Accounts:PublicOrigin", "https://app.example"), ("Accounts:AllowInsecureHttp", null), ("Accounts:TestSignIn", null),
             ("Accounts:Limits:PartiesPerOwner", "unlimited"));
-        Assert.Equal(new AccountLimits(null, 5, 1000), Settings(off).Limits);
+        Assert.Equal(new AccountLimits(null, 5, 1000, 524_288_000), Settings(off).Limits);
     }
 
     [Theory]
     [InlineData("PartiesPerOwner", "0")]
     [InlineData("NewPartiesPerDay", "-1")]
     [InlineData("DocumentsPerParty", "many")]
+    [InlineData("DocumentsPerParty", "2147483648")]
+    [InlineData("PictureBytesPerParty", "50 MB")]
     [InlineData("SignInsPerHour", "1.5")]
     [InlineData("NewAccountsPerHour", "Unlimited ones")]
     public void A_limit_that_is_no_number_stops_the_start(string name, string value)
@@ -328,6 +330,14 @@ public sealed class LimitsTests : IAsyncLifetime
         var error = Assert.Throws<InvalidOperationException>(() => host.Services);
 
         Assert.Contains($"Accounts:Limits:{name}", error.Message);
+    }
+
+    [Fact]
+    public void A_limit_on_pictures_needs_the_key_for_Checkme_API()
+    {
+        using var host = new AccountsHost(("Accounts:Limits:PictureBytesPerParty", "1000"));
+
+        Assert.Contains("Accounts:CheckmeApiKey", Assert.Throws<InvalidOperationException>(() => host.Services).Message);
     }
 
     // ---- Helpers

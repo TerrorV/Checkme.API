@@ -60,6 +60,7 @@ load_config() {
     cp "$repo/deploy/local/stack.env.sample" "$config/stack.env"
     say "created $config/stack.env from deploy/local/stack.env.sample"
   fi
+  ensure_secret CHECKME_API_KEY "the gateway's key for Checkme.API"
   ensure_secret INVENTORY_API_KEY "the InventoryService API key"
   ensure_secret RECOGNITION_SERVICE_KEY "InventoryService's key for RecognitionService"
   ensure_secret RECOGNITION_ADMIN_KEY "the admin key of photo recognition"
@@ -111,7 +112,7 @@ load_config() {
   INVENTORY_REF="${INVENTORY_REF:-HEAD}"
   RECOGNITION_DIR="${RECOGNITION_DIR:-$(dirname "$repo")/RecognitionService}"
   RECOGNITION_REF="${RECOGNITION_REF:-HEAD}"
-  for name in INVENTORY_API_KEY RECOGNITION_SERVICE_KEY RECOGNITION_ADMIN_KEY; do
+  for name in CHECKME_API_KEY INVENTORY_API_KEY RECOGNITION_SERVICE_KEY RECOGNITION_ADMIN_KEY; do
     [[ -n "${!name:-}" ]] || die "$name is empty in $config/secrets.env"
   done
 }
@@ -287,6 +288,7 @@ launch() { # service workdir command [args...]; environment comes from the calle
 export_accounts() { # origin accounts.db; the settings of a gateway with accounts, for whoever starts it from this shell
   export Accounts__Enabled=true Accounts__TestSignIn=true Accounts__AllowInsecureHttp=true Accounts__PublicOrigin="$1"
   export ConnectionStrings__Accounts="Data Source=$2" Accounts__DefaultPlan="$CHECKME_DEFAULT_PLAN"
+  export Accounts__CheckmeApiKey="$CHECKME_API_KEY"
 }
 
 offers_included_key() { [[ "$RECOGNITION_INCLUDED" == on && "$CHECKME_ACCOUNTS" == test ]]; } # it is for households only
@@ -345,6 +347,10 @@ export_included_key() { # the offer of RecognitionService's Recognition:Included
   export "${offer}Total__Photos=$RECOGNITION_TOTAL_PHOTOS" "${offer}Total__Cost=$RECOGNITION_TOTAL_COST"
 }
 
+knows_staff() { # does the InventoryService in this build decide what staff may do? One from before INV-116 shows them the prices.
+  grep -qs StaffMiddleware "$stack/app/inventory/InventoryService.dll"
+}
+
 launch_gateway() { # service bind port off|test [origin accounts.db [sign-in calls a minute]]
   (
     export ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://$2:$3" Gateway__ClientRoot="$stack/app/client"
@@ -353,7 +359,7 @@ launch_gateway() { # service bind port off|test [origin accounts.db [sign-in cal
     if [[ "$4" == test ]]; then
       export_accounts "$5" "$6"
       # Without the key this gateway has no inventory: with accounts off InventoryService has the one inventory, not a household's.
-      [[ "$CHECKME_ACCOUNTS" == off ]] || export Accounts__InventoryApiKey="$INVENTORY_API_KEY"
+      [[ "$CHECKME_ACCOUNTS" == off ]] || export Accounts__InventoryApiKey="$INVENTORY_API_KEY" Accounts__StaffInventory="$(knows_staff && echo true || echo false)"
       [[ -z "${7:-}" ]] || export Accounts__RateLimit__PermitLimit="$7"
     fi
     launch "$1" "$stack/app/gateway" "$stack/app/gateway/Checkme.Gateway"
@@ -397,6 +403,7 @@ cmd_start() {
   RateLimiting__Window="$CHECKME_RATE_WINDOW" \
   ChangeLog__MaxChangesPerList="$CHECKME_MAX_CHANGES" \
   Pictures__MaxBytesPerList="$CHECKME_MAX_PICTURE_BYTES" \
+  Access__ApiKey="$CHECKME_API_KEY" \
     launch checkme-api "$app/checkme-api" "$app/checkme-api/Checkme.API"
   wait_until checkme-api "http://127.0.0.1:$CHECKME_PORT/health" 200 checkme-api
 
@@ -443,6 +450,8 @@ cmd_start() {
   wait_until inventory "http://127.0.0.1:$INVENTORY_PORT/api/Items" '[1-5][0-9][0-9]' inventory
 
   say "start gateway on $STACK_BIND:$STACK_PORT, accounts: $CHECKME_ACCOUNTS"
+  [[ "$CHECKME_ACCOUNTS" == off ]] || knows_staff \
+    || say "the InventoryService in $app is from before INV-116: staff of a business have no inventory"
   launch_gateway gateway "$STACK_BIND" "$STACK_PORT" "$CHECKME_ACCOUNTS" "$CHECKME_PUBLIC_ORIGIN" "$data/accounts.db"
   local local_url="http://127.0.0.1:$STACK_PORT"
   wait_until gateway "$local_url/gateway/health" 200 gateway
