@@ -74,3 +74,4 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Status: OPEN, needed when M24 is done.
 - Question: which web address (the owner has to register a name), and one small Linux machine on Azure (Q-03, option a) or elsewhere?
 - Working assumption: option a. Nothing is exposed until the owner says so.
+- To agree on before it is public (docs/reviews/public-readiness.md, point 3): after an account is deleted, a code that cannot be turned back into the person is kept until the end of the month, so that signing up again does not give new free photos; and backups keep deleted data until they are replaced. Both go into the privacy notice. Lead's assumption: yes; the public installation starts with an empty database.
