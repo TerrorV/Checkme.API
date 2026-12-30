@@ -61,3 +61,6 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Status: MOSTLY ANSWERED 2026-12-28. Owner: "id like to have the option to use inhouse key(we will be billing them for some service anyway)"; "It should be part of the paid option but perhaps a free limited (10images etc) service can be provided. For testing all accounts should be unlimited".
 - Still open, does not block the work: how many photos the paid plan has, and what it costs.
 - Working assumption: the 10 free photos are per month and household; paid 100 a month. Before sign-up is open to the public: a household is free to create, so one person could collect many free allowances; count per account or limit new households then.
+
+## Q-12 Order of the next topics (PLAN D32, D33)
+- Status: ANSWERED 2026-12-30. Asked to order (1) spending and cost, (2) forecasts and expiry, (3) search with saved pictures, (4) opening it to others, the owner said: "1 2 3 4 in that order and also i need a portal for smes(separate app perhaps?)".
