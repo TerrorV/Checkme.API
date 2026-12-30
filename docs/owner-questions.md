@@ -64,3 +64,13 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 
 ## Q-12 Order of the next topics (PLAN D32, D33)
 - Status: ANSWERED 2026-12-30. Asked to order (1) spending and cost, (2) forecasts and expiry, (3) search with saved pictures, (4) opening it to others, the owner said: "1 2 3 4 in that order and also i need a portal for smes(separate app perhaps?)".
+
+## Q-13 Business portal (PLAN D35)
+- Status: ANSWERED in part 2026-12-30. Owner: "i need a portal for smes(separate app perhaps?)". The lead chose a separate app on the same accounts and stock (D35).
+- Open, does not block the work: do the 3D printing friends print to order with a due date (then customer orders come next), or for stock? What annoys them most today?
+- Working assumption: no customer orders in the first version; the portal is called "Domako Business".
+
+## Q-14 A public address (PLAN D36; CM-053, CM-106, Q-03)
+- Status: OPEN, needed when M24 is done.
+- Question: which web address (the owner has to register a name), and one small Linux machine on Azure (Q-03, option a) or elsewhere?
+- Working assumption: option a. Nothing is exposed until the owner says so.
