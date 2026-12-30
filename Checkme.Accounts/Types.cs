@@ -11,6 +11,42 @@ public enum PartyRole
 
     [JsonStringEnumMemberName("owner")]
     Owner,
+
+    /// <summary>Works in a business: reaches the party and its stock, but none of its lists, stores and invitations.</summary>
+    [JsonStringEnumMemberName("staff")]
+    Staff,
+}
+
+/// <summary>The roles as they are written in JSON and in <c>X-Member-Role</c>.</summary>
+public static class RoleNames
+{
+    /// <summary>Null for anything but the three words; the enum's own parser would also take numbers.</summary>
+    public static PartyRole? Parse(string? name) => name switch
+    {
+        "owner" => PartyRole.Owner,
+        "member" => PartyRole.Member,
+        "staff" => PartyRole.Staff,
+        _ => null,
+    };
+
+    public static string Of(PartyRole role) => role switch
+    {
+        PartyRole.Owner => "owner",
+        PartyRole.Member => "member",
+        PartyRole.Staff => "staff",
+        _ => throw new ArgumentOutOfRangeException(nameof(role), role, null),
+    };
+}
+
+/// <summary>What a party is. Only a business has staff.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PartyKind>))]
+public enum PartyKind
+{
+    [JsonStringEnumMemberName("household")]
+    Household,
+
+    [JsonStringEnumMemberName("business")]
+    Business,
 }
 
 /// <summary>
@@ -62,21 +98,21 @@ public sealed record Membership(PartyRole Role, PartyPlan Plan);
 public sealed record Me(Guid Id, string DisplayName, IReadOnlyList<MyParty> Parties);
 
 /// <summary>A party as one of its members sees it in <see cref="Me"/>.</summary>
-public sealed record MyParty(Guid Id, string Name, PartyRole Role);
+public sealed record MyParty(Guid Id, string Name, PartyKind Kind, PartyRole Role);
 
 /// <summary>A household or a business.</summary>
-public sealed record Party(Guid Id, string Name, PartyPlan Plan, IReadOnlyList<Member> Members);
+public sealed record Party(Guid Id, string Name, PartyKind Kind, PartyPlan Plan, IReadOnlyList<Member> Members);
 
 public sealed record Member(Guid AccountId, string DisplayName, PartyRole Role);
 
-/// <summary>An open invitation. Its token is shown once, in <see cref="NewInvitation"/>.</summary>
-public sealed record Invitation(Guid Id, DateTimeOffset ExpiresAt, int UsesLeft);
+/// <summary>An open invitation; whoever accepts it gets <paramref name="Role"/>. Its token is shown once, in <see cref="NewInvitation"/>.</summary>
+public sealed record Invitation(Guid Id, PartyRole Role, DateTimeOffset ExpiresAt, int UsesLeft);
 
 /// <summary>An invitation just made; <paramref name="Token"/> is not stored.</summary>
-public sealed record NewInvitation(Guid Id, DateTimeOffset ExpiresAt, int UsesLeft, string Token);
+public sealed record NewInvitation(Guid Id, PartyRole Role, DateTimeOffset ExpiresAt, int UsesLeft, string Token);
 
 /// <summary>What someone holding a token sees before joining.</summary>
-public sealed record InvitationPreview(string PartyName, string InvitedBy);
+public sealed record InvitationPreview(string PartyName, PartyKind PartyKind, PartyRole Role, string InvitedBy);
 
 /// <param name="Joined">False when the person was a member already.</param>
 public sealed record AcceptedInvitation(Guid InvitationId, Guid PartyId, bool Joined);
@@ -119,6 +155,7 @@ public sealed record DocumentRequest(Guid Id, DocumentKind Kind, string Name, Do
 }
 
 /// <summary>A registered document as seen by one caller, who may be nobody known.</summary>
+/// <param name="CallerIsMember">The caller is an owner or a member of its party. Staff do not count: its documents are not theirs.</param>
 public sealed record DocumentGrant(DocumentKind Kind, DocumentAccess Access, bool Ended, bool CallerIsMember);
 
 /// <summary>A valid session. Its token is known to the browser only.</summary>

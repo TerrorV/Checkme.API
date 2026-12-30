@@ -14,6 +14,10 @@ internal static class AccountProblems
 
     public static IResult OwnerOnly() => Problem(StatusCodes.Status403Forbidden, "owner_only", "Only an owner can do this.");
 
+    /// <summary>For staff. InventoryService answers with the same code what it does not let staff do.</summary>
+    public static IResult OwnerOrMemberOnly() =>
+        Problem(StatusCodes.Status403Forbidden, "owner_or_member_only", "This is not for staff.");
+
     public static IResult NotRegistered() =>
         Problem(StatusCodes.Status403Forbidden, "not_registered", "Register the id to a party of yours first.");
 
@@ -22,6 +26,10 @@ internal static class AccountProblems
     public static IResult PartyExists() => Problem(StatusCodes.Status409Conflict, "party_exists", "The id is already in use.");
 
     public static IResult LastOwner() => Problem(StatusCodes.Status409Conflict, "last_owner", "A party needs an owner.");
+
+    public static IResult NotABusiness() => Problem(StatusCodes.Status409Conflict, "not_a_business", "Only a business has staff.");
+
+    public static IResult HasStaff() => Problem(StatusCodes.Status409Conflict, "has_staff", "A business with staff cannot become a household.");
 
     public static IResult OtherParty() => Problem(StatusCodes.Status409Conflict, "other_party", "Another party has this document.");
 

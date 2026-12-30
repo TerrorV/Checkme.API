@@ -98,6 +98,63 @@ public sealed class GatewayTests : IAsyncLifetime
         Assert.Equal(IndexHtml, await response.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task The_second_app_is_served_like_the_first()
+    {
+        const string page = "<!doctype html><title>Checkme for businesses</title>";
+        Directory.CreateDirectory(Path.Combine(_clientRoot, "business", "assets"));
+        await File.WriteAllTextAsync(Path.Combine(_clientRoot, "business", "index.html"), page);
+        await File.WriteAllTextAsync(Path.Combine(_clientRoot, "business", "assets", "index-def456.js"), "console.log(2);");
+        await File.WriteAllTextAsync(Path.Combine(_clientRoot, "business", "sw.js"), "self.skipWaiting();");
+        await File.WriteAllTextAsync(Path.Combine(_clientRoot, "business", "manifest.webmanifest"), "{}");
+        var client = _gateway!.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        // Each answer beside that of the first app for the same thing: the headers are the same but for length and time.
+        foreach (var (path, first, body) in new[]
+                 {
+                     ("/business/", "/", page),
+                     ("/business/index.html", "/index.html", page),
+                     ("/business/make/batch?x=1", "/some/deep-link", page),
+                     ("/business/assets/index-def456.js", "/assets/index-abc123.js", "console.log(2);"),
+                     ("/business/sw.js", "/sw.js", "self.skipWaiting();"),
+                     ("/business/manifest.webmanifest", "/manifest.webmanifest", "{}"),
+                 })
+        {
+            using var response = await client.GetAsync(path);
+            using var other = await client.GetAsync(first);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(body, await response.Content.ReadAsStringAsync());
+            Assert.Equal(Headers(other), Headers(response));
+        }
+
+        using var asset = await client.GetAsync("/business/assets/index-def456.js");
+        Assert.Equal("public, max-age=31536000, immutable", asset.Headers.CacheControl?.ToString());
+        using var worker = await client.GetAsync("/business/sw.js");
+        Assert.Equal("no-cache", worker.Headers.CacheControl?.ToString());
+
+        using var withoutSlash = await client.GetAsync("/business");
+        Assert.Equal(HttpStatusCode.MovedPermanently, withoutSlash.StatusCode);
+        Assert.Equal("/business/", withoutSlash.Headers.Location?.AbsolutePath);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/business/", new StringContent("{}"))).StatusCode);
+
+        // The first app keeps its own addresses, also one that begins alike.
+        foreach (var path in new[] { "/", "/l/some-deep-link", "/businesses", "/x/business/" })
+        {
+            Assert.Equal(IndexHtml, await client.GetStringAsync(path));
+        }
+
+        static IEnumerable<string> Headers(HttpResponseMessage response) => response.Headers.Concat(response.Content.Headers)
+            .Where(header => header.Key is not ("Content-Length" or "Last-Modified" or "ETag" or "Date"))
+            .Select(header => $"{header.Key}: {string.Join(", ", header.Value)}").Order();
+    }
+
+    [Theory]
+    [InlineData("/business")]
+    [InlineData("/business/")]
+    [InlineData("/business/make")]
+    public async Task A_client_with_one_app_has_nothing_else_at_the_address_of_the_second(string path) =>
+        Assert.Equal(IndexHtml, await Client().GetStringAsync(path));
+
     [Theory]
     [InlineData("/api/v1/Lists")]
     [InlineData("/api/Items")]

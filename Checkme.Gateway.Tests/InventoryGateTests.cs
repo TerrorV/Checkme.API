@@ -125,6 +125,76 @@ public sealed class InventoryGateTests : IAsyncLifetime
         Assert.All(_checkme.Calls, other => Assert.Empty(other.Headers.Keys.Intersect(Trusted, StringComparer.OrdinalIgnoreCase)));
     }
 
+    // ---- Staff
+
+    [Fact]
+    public async Task Staff_are_refused_until_the_operator_says_that_InventoryService_knows_them()
+    {
+        var (_, stefan, party) = await Business(_host);
+
+        foreach (var method in new[] { "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS" })
+        {
+            foreach (var path in new[] { "Items", "Items/5/movements", "recognition/settings", "anything" })
+            {
+                using var response = await stefan.SendAsync(Forged(new HttpMethod(method), $"{Inventory(party)}/api/{path}"));
+                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+                Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+                if (method != "HEAD")
+                {
+                    await response.IsProblem(HttpStatusCode.Forbidden, "owner_or_member_only");
+                }
+            }
+        }
+
+        Assert.Empty(Forwarded());
+    }
+
+    [Fact]
+    public async Task With_the_setting_each_role_arrives_as_what_it_is_whatever_the_browser_says()
+    {
+        using var host = NewHost(("Accounts:StaffInventory", "true"));
+        host.UseKestrel();
+        var (anna, stefan, party) = await Business(host);
+        var boris = await host.SignedIn("Boris");
+        await Join(anna, boris, party);
+
+        foreach (var (browser, role) in new[] { (anna, "owner"), (boris, "member"), (stefan, "staff") })
+        {
+            foreach (var method in new[] { HttpMethod.Get, HttpMethod.Post })
+            {
+                Assert.Equal(HttpStatusCode.NoContent, (await browser.SendAsync(Forged(method, $"{Inventory(party)}/api/Items"))).StatusCode);
+                Assert.Equal([Key, party.Split('/')[^1], await Id(browser), role, "free"], Trusted.Select(name => Forwarded()[^1].Headers[name]));
+            }
+        }
+
+        // Another role: from the next call on.
+        Assert.Equal(HttpStatusCode.OK, (await anna.PatchAsJsonAsync($"{party}/members/{await Id(boris)}", new { role = "staff" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await boris.GetAsync($"{Inventory(party)}/api/Items")).StatusCode);
+        Assert.Equal("staff", Forwarded()[^1].Headers["X-Member-Role"]);
+    }
+
+    /// <summary>A business with its owner and one of its staff.</summary>
+    private static async Task<(HttpClient Owner, HttpClient Staff, string Party)> Business(AccountsHost host)
+    {
+        var (anna, stefan) = (await host.SignedIn("Anna"), await host.SignedIn("Stefan"));
+        var party = await CreateParty(anna, "business");
+        await Join(anna, stefan, party, "staff");
+        return (anna, stefan, party);
+    }
+
+    /// <summary>A call that claims to come from an owner, in every way a proxy could misread.</summary>
+    private static HttpRequestMessage Forged(HttpMethod method, string path)
+    {
+        var request = new HttpRequestMessage(method, path);
+        foreach (var name in new[] { "X-Member-Role", "x-member-role" })
+        {
+            request.Headers.TryAddWithoutValidation(name, ["owner", "member"]);
+        }
+
+        request.Headers.TryAddWithoutValidation("Connection", "X-Member-Role");
+        return request;
+    }
+
     // ---- Where
 
     [Theory]

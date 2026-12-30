@@ -65,7 +65,7 @@ again.
 | `config/included.key` | Only for `RECOGNITION_INCLUDED=on`: the API key households may use (see The included key). You make it, mode 600. In no backup. |
 | `config/recognition.json` | The engines, models and prices photo recognition offers. No key. Created at the first start from RecognitionService's `samples/claude.json`. |
 | `app/checkme-api/`, `app/inventory/`, `app/recognition/`, `app/gateway/` | Self-contained publish output; each process runs with its folder as working directory. |
-| `app/client/` | Built client (Vite `dist/`). |
+| `app/client/` | Built client (Vite `dist/`). A folder `business/` in it is the second app, served at `/business/` (accounts-v1.md, "The second app"). |
 | `app/BUILD_INFO` | Build time, the commit of each repo, the brand (`brand`) and its product name (`product_name`). |
 | `app.next/`, `app.prev/` | Build waiting for the next start; the build before the current one. |
 | `data/checkme.db`, `data/inventory.db` (+ `-wal`, `-shm`) | The databases (WAL mode). Folder mode 700. |

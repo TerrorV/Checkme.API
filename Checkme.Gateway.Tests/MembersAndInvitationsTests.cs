@@ -30,7 +30,7 @@ public sealed class MembersAndInvitationsTests : IDisposable
         using var response = await anna.PostAsync($"{party}/invitations", null);
         var first = await response.Json(HttpStatusCode.Created);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
-        Assert.Equal(["expiresAt", "id", "token", "usesLeft"], first.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(["expiresAt", "id", "role", "token", "usesLeft"], first.EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal(_host.Clock.GetUtcNow().AddDays(7), first.GetProperty("expiresAt").GetDateTimeOffset());
         Assert.Equal(20, first.GetProperty("usesLeft").GetInt32());
 
@@ -40,7 +40,7 @@ public sealed class MembersAndInvitationsTests : IDisposable
 
         var open = (await (await anna.GetAsync($"{party}/invitations")).Json(HttpStatusCode.OK)).EnumerateArray().ToList();
         Assert.Equal([Id(first), Id(second)], open.Select(Id));
-        Assert.All(open, i => Assert.Equal(["expiresAt", "id", "usesLeft"], i.EnumerateObject().Select(p => p.Name).Order()));
+        Assert.All(open, i => Assert.Equal(["expiresAt", "id", "role", "usesLeft"], i.EnumerateObject().Select(p => p.Name).Order()));
         Assert.Equal(second.GetProperty("expiresAt").GetDateTimeOffset(), open[1].GetProperty("expiresAt").GetDateTimeOffset());
     }
 
@@ -103,7 +103,7 @@ public sealed class MembersAndInvitationsTests : IDisposable
         var invitation = await Invite(anna, party);
 
         var preview = await (await boris.PostAsJsonAsync(Look, new { token = Token(invitation) })).Json(HttpStatusCode.OK);
-        Assert.Equal(["invitedBy=Anna", "partyName=Home"], preview.EnumerateObject().Select(p => $"{p.Name}={p.Value}").Order());
+        Assert.Equal(["invitedBy=Anna", "partyKind=household", "partyName=Home", "role=member"], preview.EnumerateObject().Select(p => $"{p.Name}={p.Value}").Order());
         await (await boris.GetAsync(party)).IsProblem(HttpStatusCode.NotFound, "not_found");
 
         _host.Clock.Advance(TimeSpan.FromMinutes(1));

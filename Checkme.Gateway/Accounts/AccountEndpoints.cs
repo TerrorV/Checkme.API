@@ -12,6 +12,7 @@ internal static partial class AccountEndpoints
     public const long MaxRequestBodyBytes = 16 * 1024;
 
     private const string TestProvider = "test";
+    private const string InvalidKind = "The kind must be \"household\" or \"business\".";
     private const string InvalidName = "The name must have 1 to 60 characters.";
 
     public static void MapAccountEndpoints(this IEndpointRouteBuilder app, AccountsSettings settings)
@@ -37,7 +38,7 @@ internal static partial class AccountEndpoints
         signedIn.MapDelete("/me", DeleteMe);
         signedIn.MapPost("/parties", CreateParty);
         signedIn.MapGet("/parties/{partyId:guid}", GetParty);
-        signedIn.MapPatch("/parties/{partyId:guid}", RenameParty);
+        signedIn.MapPatch("/parties/{partyId:guid}", ChangeParty);
         signedIn.MapDelete("/parties/{partyId:guid}", DeleteParty);
         signedIn.MapPatch("/parties/{partyId:guid}/members/{memberId:guid}", SetMemberRole);
         signedIn.MapDelete("/parties/{partyId:guid}/members/{memberId:guid}", RemoveMember);
@@ -193,7 +194,7 @@ internal static partial class AccountEndpoints
         HttpContext context, SessionStore sessions, SessionCookie cookie, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var everywhere = false;
-        if (context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
+        if (HasBody(context))
         {
             var (body, problem) = await ReadBody<SignOutRequest>(context.Request, cancellationToken);
             if (body is null)
@@ -271,8 +272,13 @@ internal static partial class AccountEndpoints
             return AccountProblems.Invalid("name", InvalidName);
         }
 
+        if (!TryReadKind(body.Kind, out var kind))
+        {
+            return AccountProblems.Invalid("kind", InvalidKind);
+        }
+
         var partyId = body.Id ?? Guid.NewGuid();
-        var status = await parties.CreateAsync(Caller(context), partyId, name, cancellationToken);
+        var status = await parties.CreateAsync(Caller(context), partyId, name, kind ?? PartyKind.Household, cancellationToken);
         if (status == CreatePartyStatus.IdTaken)
         {
             return AccountProblems.PartyExists();
@@ -290,26 +296,45 @@ internal static partial class AccountEndpoints
             ? Results.Ok(party)
             : AccountProblems.NotFound();
 
-    private static async Task<IResult> RenameParty(
-        Guid partyId, HttpContext context, PartyStore parties, CancellationToken cancellationToken)
+    private static async Task<IResult> ChangeParty(
+        Guid partyId, HttpContext context, PartyStore parties, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
-        var (body, problem) = await ReadBody<RenamePartyRequest>(context.Request, cancellationToken);
+        var (body, problem) = await ReadBody<ChangePartyRequest>(context.Request, cancellationToken);
         if (body is null)
         {
             return problem!;
         }
 
-        if (AccountNames.Normalize(body.Name) is not { } name)
+        if (!TryReadKind(body.Kind, out var kind))
+        {
+            return AccountProblems.Invalid("kind", InvalidKind);
+        }
+
+        var name = AccountNames.Normalize(body.Name);
+        if (name is null && (body.Name is not null || kind is null))
         {
             return AccountProblems.Invalid("name", InvalidName);
         }
 
-        return await parties.RenameAsync(Caller(context), partyId, name, cancellationToken) switch
+        var access = await parties.ChangeAsync(Caller(context), partyId, name, kind, cancellationToken);
+        if (access != PartyAccess.Allowed)
         {
-            PartyAccess.Allowed => await GetParty(partyId, context, parties, cancellationToken),
-            PartyAccess.OwnerOnly => AccountProblems.OwnerOnly(),
-            _ => AccountProblems.NotFound(),
-        };
+            return Refused(access);
+        }
+
+        if (kind is not null)
+        {
+            LogKindSet(Logger(loggers), Caller(context), partyId, kind.Value);
+        }
+
+        return await GetParty(partyId, context, parties, cancellationToken);
+    }
+
+    /// <summary>Read as text: the enum's own converter would also take numbers. False for an unknown word; no word is null.</summary>
+    private static bool TryReadKind(string? text, out PartyKind? kind)
+    {
+        kind = text switch { "household" => PartyKind.Household, "business" => PartyKind.Business, _ => null };
+        return text is null || kind is not null;
     }
 
     private static async Task<IResult> DeleteParty(
@@ -335,20 +360,18 @@ internal static partial class AccountEndpoints
             return problem!;
         }
 
-        // Read as text: the enum's own converter would also take numbers.
-        PartyRole? role = body.Role switch { "owner" => PartyRole.Owner, "member" => PartyRole.Member, _ => null };
-        if (role is null)
+        if (RoleNames.Parse(body.Role) is not { } role)
         {
-            return AccountProblems.Invalid("role", "The role must be \"owner\" or \"member\".");
+            return AccountProblems.Invalid("role", "The role must be \"owner\", \"member\" or \"staff\".");
         }
 
-        var change = await parties.SetRoleAsync(Caller(context), partyId, memberId, role.Value, cancellationToken);
+        var change = await parties.SetRoleAsync(Caller(context), partyId, memberId, role, cancellationToken);
         if (change != MemberChange.Done)
         {
             return Refused(change);
         }
 
-        LogRoleSet(Logger(loggers), Caller(context), memberId, role.Value, partyId);
+        LogRoleSet(Logger(loggers), Caller(context), memberId, role, partyId);
         return await GetParty(partyId, context, parties, cancellationToken);
     }
 
@@ -368,13 +391,34 @@ internal static partial class AccountEndpoints
     private static async Task<IResult> CreateInvitation(
         Guid partyId, HttpContext context, InvitationStore invitations, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
-        var (access, invitation) = await invitations.CreateAsync(Caller(context), partyId, cancellationToken);
+        // Without a body, as before there were roles to choose from, the invitation is for a member.
+        var role = PartyRole.Member;
+        if (HasBody(context))
+        {
+            var (body, problem) = await ReadBody<InviteRequest>(context.Request, cancellationToken);
+            if (body is null)
+            {
+                return problem!;
+            }
+
+            if (body.Role is not null)
+            {
+                if (RoleNames.Parse(body.Role) is not { } asked || asked == PartyRole.Owner)
+                {
+                    return AccountProblems.Invalid("role", "The role must be \"member\" or \"staff\".");
+                }
+
+                role = asked;
+            }
+        }
+
+        var (access, invitation) = await invitations.CreateAsync(Caller(context), partyId, role, cancellationToken);
         if (invitation is null)
         {
             return Refused(access);
         }
 
-        LogInvited(Logger(loggers), Caller(context), invitation.Id, partyId);
+        LogInvited(Logger(loggers), Caller(context), invitation.Id, role, partyId);
         return Results.Json(invitation, statusCode: StatusCodes.Status201Created);
     }
 
@@ -442,17 +486,27 @@ internal static partial class AccountEndpoints
             : (body.Token, null);
     }
 
-    private static IResult Refused(PartyAccess access) =>
-        access == PartyAccess.OwnerOnly ? AccountProblems.OwnerOnly() : AccountProblems.NotFound();
+    private static IResult Refused(PartyAccess access) => access switch
+    {
+        PartyAccess.OwnerOnly => AccountProblems.OwnerOnly(),
+        PartyAccess.OwnerOrMemberOnly => AccountProblems.OwnerOrMemberOnly(),
+        PartyAccess.NotABusiness => AccountProblems.NotABusiness(),
+        PartyAccess.HasStaff => AccountProblems.HasStaff(),
+        _ => AccountProblems.NotFound(),
+    };
 
     private static IResult Refused(MemberChange change) => change switch
     {
         MemberChange.OwnerOnly => AccountProblems.OwnerOnly(),
+        MemberChange.NotABusiness => AccountProblems.NotABusiness(),
         MemberChange.LastOwner => AccountProblems.LastOwner(),
         _ => AccountProblems.NotFound(),
     };
 
     private static Guid Caller(HttpContext context) => context.Features.GetRequiredFeature<Session>().AccountId;
+
+    internal static bool HasBody(HttpContext context) =>
+        context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true;
 
     /// <summary>Read by hand, because the framework's own binding answers a bad body without a <c>code</c>.</summary>
     internal static async Task<(T? Body, IResult? Problem)> ReadBody<T>(HttpRequest request, CancellationToken cancellationToken)
@@ -495,8 +549,8 @@ internal static partial class AccountEndpoints
     [LoggerMessage(EventId = 13, Level = LogLevel.Information, Message = "Account {AccountId} removed account {MemberId} from party {PartyId}")]
     private static partial void LogMemberRemoved(ILogger logger, Guid accountId, Guid memberId, Guid partyId);
 
-    [LoggerMessage(EventId = 14, Level = LogLevel.Information, Message = "Account {AccountId} made invitation {InvitationId} to party {PartyId}")]
-    private static partial void LogInvited(ILogger logger, Guid accountId, Guid invitationId, Guid partyId);
+    [LoggerMessage(EventId = 14, Level = LogLevel.Information, Message = "Account {AccountId} made invitation {InvitationId} for the role {Role} to party {PartyId}")]
+    private static partial void LogInvited(ILogger logger, Guid accountId, Guid invitationId, PartyRole role, Guid partyId);
 
     [LoggerMessage(EventId = 15, Level = LogLevel.Information, Message = "Account {AccountId} withdrew invitation {InvitationId} to party {PartyId}")]
     private static partial void LogWithdrawn(ILogger logger, Guid accountId, Guid invitationId, Guid partyId);
@@ -510,17 +564,22 @@ internal static partial class AccountEndpoints
     [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "Account {AccountId} deleted itself")]
     private static partial void LogAccountDeleted(ILogger logger, Guid accountId);
 
+    [LoggerMessage(EventId = 21, Level = LogLevel.Information, Message = "Account {AccountId} made party {PartyId} a {Kind}")]
+    private static partial void LogKindSet(ILogger logger, Guid accountId, Guid partyId, PartyKind kind);
+
     private sealed record ProviderDto(string Name, string DisplayName);
 
     private sealed record SignOutRequest(bool? Everywhere);
 
     private sealed record RenameMeRequest(string? DisplayName);
 
-    private sealed record CreatePartyRequest(Guid? Id, string? Name);
+    private sealed record CreatePartyRequest(Guid? Id, string? Name, string? Kind);
 
-    private sealed record RenamePartyRequest(string? Name);
+    private sealed record ChangePartyRequest(string? Name, string? Kind);
 
     private sealed record SetRoleRequest(string? Role);
+
+    private sealed record InviteRequest(string? Role);
 
     private sealed record TokenRequest(string? Token);
 }

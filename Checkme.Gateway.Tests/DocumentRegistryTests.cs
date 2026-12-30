@@ -80,7 +80,7 @@ public sealed class DocumentRegistryTests : IDisposable
     public async Task Of_many_parties_claiming_one_document_at_once_one_gets_it()
     {
         var browsers = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => _host.SignedIn($"Person {i}")));
-        var parties = await Task.WhenAll(browsers.Select(CreateParty));
+        var parties = await Task.WhenAll(browsers.Select(owner => CreateParty(owner)));
         for (var round = 0; round < 10; round++)
         {
             var id = Guid.NewGuid();
@@ -183,12 +183,12 @@ public sealed class DocumentRegistryTests : IDisposable
     internal static Task<HttpResponseMessage> Put(HttpClient browser, string party, Guid id, object document) =>
         browser.PutAsJsonAsync($"{party}/documents/{id}", document);
 
-    internal static async Task<string> CreateParty(HttpClient owner) =>
-        $"{Parties}/{(await (await owner.PostAsJsonAsync(Parties, new { name = "Home" })).Json(HttpStatusCode.Created)).GetProperty("id")}";
+    internal static async Task<string> CreateParty(HttpClient owner, string? kind = null) =>
+        $"{Parties}/{(await (await owner.PostAsJsonAsync(Parties, new { name = "Home", kind })).Json(HttpStatusCode.Created)).GetProperty("id")}";
 
-    internal static async Task Join(HttpClient owner, HttpClient guest, string party)
+    internal static async Task Join(HttpClient owner, HttpClient guest, string party, string? role = null)
     {
-        var invitation = await (await owner.PostAsync($"{party}/invitations", null)).Json(HttpStatusCode.Created);
+        var invitation = await (await owner.PostAsync($"{party}/invitations", role is null ? null : JsonContent.Create(new { role }))).Json(HttpStatusCode.Created);
         await (await guest.PostAsJsonAsync("/accounts/v1/invitations/accept", new { token = invitation.GetProperty("token").GetString() })).Json(HttpStatusCode.OK);
     }
 

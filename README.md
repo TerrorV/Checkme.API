@@ -60,6 +60,7 @@ Settings of `Checkme.Gateway` (its own `appsettings.json`, environment variables
 | `Accounts:Providers:<name>:ClientId`, `...:ClientSecret` | none, required | As given by the provider (Facebook: App ID and App Secret). The secret belongs in the environment, never in a file of this repo. |
 | `Accounts:Providers:<name>:DisplayName` | the name, capitalised | What the app calls the provider. |
 | `Accounts:InventoryApiKey` | none | InventoryService's `Access:ApiKey`; that service needs `Parties:Folder` then. Members reach it under `/parties/{p}/inventory`, and `/inventory` is closed. Not set: no inventory. A secret: environment only. |
+| `Accounts:StaffInventory` | `false` | Whether staff of a business reach its inventory. Set it to `true` only with an InventoryService that knows `X-Member-Role: staff` (its task INV-116): an older one takes staff for members and shows them prices. While `false` every inventory call of staff is a `403`. |
 | `Accounts:DefaultPlan` | `free` | Plan of every household for which the operator has not chosen one: `free`, `paid` or `unlimited`. The operator chooses with `Checkme.Gateway plans` (docs/local-stack.md, "Plans"). |
 | `Accounts:RateLimit:PermitLimit`, `Accounts:RateLimit:Window` | `30`, `00:01:00` | Sign-in and invitation calls (counted together) per client address, as the gateway sees it, per window; then `429` with `Retry-After`. |
 

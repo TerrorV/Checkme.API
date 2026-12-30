@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Checkme.Accounts;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Net.Http.Headers;
 
 namespace Checkme.Gateway.Accounts;
@@ -112,7 +111,7 @@ internal static class DocumentGate
             return tooLarge;
         }
 
-        if (context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != true)
+        if (!AccountEndpoints.HasBody(context))
         {
             return AccountProblems.NotRegistered(); // Checkme.API would make up an id
         }

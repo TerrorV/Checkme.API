@@ -20,8 +20,17 @@ public enum PartyAccess
     /// <summary>No such party, or the caller is no member of it; the two are not told apart.</summary>
     NotFound,
 
-    /// <summary>The caller is a member, and the call is an owner's.</summary>
+    /// <summary>The caller is in the party, and the call is an owner's.</summary>
     OwnerOnly,
+
+    /// <summary>The caller is staff, and the call is for owners and members.</summary>
+    OwnerOrMemberOnly,
+
+    /// <summary>Only a business has staff, and the party is a household.</summary>
+    NotABusiness,
+
+    /// <summary>A business with staff cannot become a household.</summary>
+    HasStaff,
 }
 
 public enum MemberChange
@@ -31,8 +40,11 @@ public enum MemberChange
     /// <summary>No such party or member, or the caller does not belong to the party.</summary>
     NotFound,
 
-    /// <summary>The caller is a member, and the call is an owner's.</summary>
+    /// <summary>The caller is in the party, and the call is an owner's.</summary>
     OwnerOnly,
+
+    /// <summary>Only a business has staff, and the party is a household.</summary>
+    NotABusiness,
 
     /// <summary>The party would be left without an owner.</summary>
     LastOwner,
@@ -58,9 +70,9 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
 
         var parties = await db.Members
             .Where(m => m.AccountId == accountId)
-            .Join(db.Parties, m => m.PartyId, p => p.Id, (m, p) => new { p.Id, p.Name, m.Role, m.JoinedAt })
+            .Join(db.Parties, m => m.PartyId, p => p.Id, (m, p) => new { p.Id, p.Name, p.Kind, m.Role, m.JoinedAt })
             .OrderBy(p => p.JoinedAt).ThenBy(p => p.Id)
-            .Select(p => new MyParty(p.Id, p.Name, p.Role))
+            .Select(p => new MyParty(p.Id, p.Name, p.Kind, p.Role))
             .ToListAsync(cancellationToken);
         return new Me(accountId, displayName, parties);
     }
@@ -70,11 +82,11 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
             .ExecuteUpdateAsync(set => set.SetProperty(a => a.DisplayName, displayName), cancellationToken);
 
     /// <summary>
-    /// Creates a party owned by the caller. A repeat with the same id changes nothing, not even the name: it may
-    /// be a late retry of a party renamed since.
+    /// Creates a party owned by the caller. A repeat with the same id changes nothing, not even the name or the
+    /// kind: it may be a late retry from before they were changed.
     /// </summary>
     public async Task<CreatePartyStatus> CreateAsync(
-        Guid accountId, Guid partyId, string name, CancellationToken cancellationToken)
+        Guid accountId, Guid partyId, string name, PartyKind kind, CancellationToken cancellationToken)
     {
         // The transaction holds SQLite's write lock from its start: of two requests with one id at once the second one
         // sees the first one's party.
@@ -92,7 +104,7 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
         }
 
         var now = clock.GetUtcNow();
-        db.Parties.Add(new PartyRow { Id = partyId, Name = name, CreatedAt = now });
+        db.Parties.Add(new PartyRow { Id = partyId, Name = name, Kind = kind, CreatedAt = now });
         db.Members.Add(new MemberRow { PartyId = partyId, AccountId = accountId, Role = PartyRole.Owner, JoinedAt = now });
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -114,7 +126,7 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
     {
         var party = await db.Parties
             .Where(p => p.Id == partyId && db.Members.Any(m => m.PartyId == partyId && m.AccountId == accountId))
-            .Select(p => new { p.Name, p.Plan })
+            .Select(p => new { p.Name, p.Kind, p.Plan })
             .SingleOrDefaultAsync(cancellationToken);
         if (party is null)
         {
@@ -127,24 +139,47 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
             .OrderBy(m => m.JoinedAt).ThenBy(m => m.Id)
             .Select(m => new Member(m.Id, m.DisplayName, m.Role))
             .ToListAsync(cancellationToken);
-        return new Party(partyId, party.Name, party.Plan ?? defaultPlan.Plan, members);
+        return new Party(partyId, party.Name, party.Kind, party.Plan ?? defaultPlan.Plan, members);
     }
 
-    public async Task<PartyAccess> RenameAsync(
-        Guid accountId, Guid partyId, string name, CancellationToken cancellationToken)
+    /// <summary>
+    /// Changes the name, the kind or both; null leaves it as it is. A business that becomes a household has no staff
+    /// from then on: it must have none now, and its open invitations for staff are withdrawn.
+    /// </summary>
+    public async Task<PartyAccess> ChangeAsync(
+        Guid accountId, Guid partyId, string? name, PartyKind? kind, CancellationToken cancellationToken)
     {
+        // The transaction holds SQLite's write lock from its start: nobody becomes staff in between.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var access = await db.OwnerAccessAsync(accountId, partyId, cancellationToken);
         if (access != PartyAccess.Allowed)
         {
             return access;
         }
 
+        if (kind == PartyKind.Household)
+        {
+            if (await db.Members.AnyAsync(m => m.PartyId == partyId && m.Role == PartyRole.Staff, cancellationToken))
+            {
+                return PartyAccess.HasStaff;
+            }
+
+            await WithdrawInvitationsAsync(partyId, PartyRole.Staff, cancellationToken);
+        }
+
         await db.Parties.Where(p => p.Id == partyId)
-            .ExecuteUpdateAsync(set => set.SetProperty(p => p.Name, name), cancellationToken);
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(p => p.Name, p => name ?? p.Name).SetProperty(p => p.Kind, p => kind ?? p.Kind),
+                cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return PartyAccess.Allowed;
     }
 
-    /// <summary>Gives <paramref name="memberId"/> a role. The caller must be an owner; the last owner cannot step down.</summary>
+    /// <summary>
+    /// Gives <paramref name="memberId"/> a role. The caller must be an owner; the last owner cannot step down. When
+    /// someone becomes staff, the party's invitations for members are withdrawn: they may know the token of one, and
+    /// could leave and come back as a member.
+    /// </summary>
     public async Task<MemberChange> SetRoleAsync(
         Guid accountId, Guid partyId, Guid memberId, PartyRole role, CancellationToken cancellationToken)
     {
@@ -163,6 +198,11 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
             return MemberChange.NotFound;
         }
 
+        if (role == PartyRole.Staff && !await db.IsBusinessAsync(partyId, cancellationToken))
+        {
+            return MemberChange.NotABusiness;
+        }
+
         if (current == PartyRole.Owner && role != PartyRole.Owner && await IsLastOwnerAsync(partyId, cancellationToken))
         {
             return MemberChange.LastOwner;
@@ -170,12 +210,17 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
 
         await db.Members.Where(m => m.PartyId == partyId && m.AccountId == memberId)
             .ExecuteUpdateAsync(set => set.SetProperty(m => m.Role, role), cancellationToken);
+        if (role == PartyRole.Staff && current != PartyRole.Staff)
+        {
+            await WithdrawInvitationsAsync(partyId, PartyRole.Member, cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
         return MemberChange.Done;
     }
 
     /// <summary>
-    /// Takes <paramref name="memberId"/> out of the party: an owner anyone, a member only themselves. The last owner
+    /// Takes <paramref name="memberId"/> out of the party: an owner anyone, all others only themselves. The last owner
     /// cannot leave. When someone is removed by another person, the party's invitations are withdrawn too: the one
     /// removed may know a token and would walk straight back in.
     /// </summary>
@@ -276,6 +321,9 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
         await db.SaveChangesAsync(cancellationToken);
         await db.Parties.Where(p => p.Id == partyId).ExecuteDeleteAsync(cancellationToken);
     }
+
+    private Task WithdrawInvitationsAsync(Guid partyId, PartyRole role, CancellationToken cancellationToken) =>
+        db.Invitations.Where(i => i.PartyId == partyId && i.Role == role).ExecuteDeleteAsync(cancellationToken);
 
     /// <summary>For a party of which one owner is known: is there no other?</summary>
     private async Task<bool> IsLastOwnerAsync(Guid partyId, CancellationToken cancellationToken) =>

@@ -5,7 +5,7 @@ using Yarp.ReverseProxy.Model;
 namespace Checkme.Gateway.Accounts;
 
 /// <summary>
-/// Forwards <c>/parties/{p}/inventory/**</c> to InventoryService for the members of the party (accounts-v1.md,
+/// Forwards <c>/parties/{p}/inventory/**</c> to InventoryService for everyone in the party (accounts-v1.md,
 /// "Forwarded calls"). InventoryService believes whoever has its key, so the party, its plan, the member and the role
 /// are the ones found here, and the path is written anew from the segments read here.
 /// </summary>
@@ -91,11 +91,17 @@ internal static class InventoryGate
             return AccountProblems.NotFound();
         }
 
+        var settings = context.RequestServices.GetRequiredService<AccountsSettings>();
+        if (membership.Role == PartyRole.Staff && !settings.StaffInventory)
+        {
+            return AccountProblems.OwnerOrMemberOnly();
+        }
+
         var headers = context.Request.Headers;
-        headers[KeyHeader] = context.RequestServices.GetRequiredService<AccountsSettings>().InventoryApiKey;
+        headers[KeyHeader] = settings.InventoryApiKey;
         headers[PartyHeader] = partyId.ToString();
         headers[MemberHeader] = session.AccountId.ToString();
-        headers[RoleHeader] = membership.Role == PartyRole.Owner ? "owner" : "member";
+        headers[RoleHeader] = RoleNames.Of(membership.Role);
         headers[PlanHeader] = PlanNames.Of(membership.Plan);
         return null;
     }

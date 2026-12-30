@@ -14,15 +14,23 @@ public sealed class InvitationStore(AccountsDbContext db, TimeProvider clock)
     /// <summary>How many people can join with one invitation.</summary>
     public const int Uses = 20;
 
-    /// <summary>The invitation is null unless access is <see cref="PartyAccess.Allowed"/>.</summary>
+    /// <summary>
+    /// Invites people to become <paramref name="role"/>, which is not the owner's. The invitation is null unless access
+    /// is <see cref="PartyAccess.Allowed"/>.
+    /// </summary>
     public async Task<(PartyAccess Access, NewInvitation? Invitation)> CreateAsync(
-        Guid accountId, Guid partyId, CancellationToken cancellationToken)
+        Guid accountId, Guid partyId, PartyRole role, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var access = await db.OwnerAccessAsync(accountId, partyId, cancellationToken);
         if (access != PartyAccess.Allowed)
         {
             return (access, null);
+        }
+
+        if (role == PartyRole.Staff && !await db.IsBusinessAsync(partyId, cancellationToken))
+        {
+            return (PartyAccess.NotABusiness, null);
         }
 
         // Whole milliseconds, as stored, so that the answer now and the list later show the same time.
@@ -35,6 +43,7 @@ public sealed class InvitationStore(AccountsDbContext db, TimeProvider clock)
             Id = Guid.NewGuid(),
             PartyId = partyId,
             InvitedBy = accountId,
+            Role = role,
             TokenHash = SecretToken.Hash(token),
             ExpiresAt = now + Lifetime,
             UsesLeft = Uses,
@@ -42,7 +51,7 @@ public sealed class InvitationStore(AccountsDbContext db, TimeProvider clock)
         db.Invitations.Add(row);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return (access, new NewInvitation(row.Id, row.ExpiresAt, row.UsesLeft, token));
+        return (access, new NewInvitation(row.Id, row.Role, row.ExpiresAt, row.UsesLeft, token));
     }
 
     /// <summary>The party's open invitations, the first to expire first.</summary>
@@ -58,7 +67,7 @@ public sealed class InvitationStore(AccountsDbContext db, TimeProvider clock)
         return (access, await Open()
             .Where(i => i.PartyId == partyId)
             .OrderBy(i => i.ExpiresAt).ThenBy(i => i.Id)
-            .Select(i => new Invitation(i.Id, i.ExpiresAt, i.UsesLeft))
+            .Select(i => new Invitation(i.Id, i.Role, i.ExpiresAt, i.UsesLeft))
             .ToListAsync(cancellationToken));
     }
 
@@ -88,12 +97,12 @@ public sealed class InvitationStore(AccountsDbContext db, TimeProvider clock)
                 where invitation.TokenHash == hash
                 join party in db.Parties on invitation.PartyId equals party.Id
                 join account in db.Accounts on invitation.InvitedBy equals account.Id
-                select new InvitationPreview(party.Name, account.DisplayName))
+                select new InvitationPreview(party.Name, party.Kind, invitation.Role, account.DisplayName))
             .SingleOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>
-    /// Makes the caller a member and counts one use. Someone who is a member already stays what they are and uses
+    /// Gives the caller the invitation's role and counts one use. Someone who is in the party already stays what they are and uses
     /// nothing up, also when the last use was their own: that is a repeated request. Null when the invitation is
     /// not open, whatever the reason.
     /// </summary>
@@ -104,7 +113,7 @@ public sealed class InvitationStore(AccountsDbContext db, TimeProvider clock)
         var now = clock.GetUtcNow();
         var found = await db.Invitations
             .Where(i => i.TokenHash == hash && i.ExpiresAt > now)
-            .Select(i => new { i.Id, i.PartyId, i.UsesLeft })
+            .Select(i => new { i.Id, i.PartyId, i.Role, i.UsesLeft })
             .SingleOrDefaultAsync(cancellationToken);
         if (found is null)
         {
@@ -127,7 +136,7 @@ public sealed class InvitationStore(AccountsDbContext db, TimeProvider clock)
         {
             PartyId = found.PartyId,
             AccountId = accountId,
-            Role = PartyRole.Member,
+            Role = found.Role,
             JoinedAt = now,
         });
         await db.SaveChangesAsync(cancellationToken);

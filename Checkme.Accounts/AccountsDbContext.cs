@@ -41,6 +41,8 @@ public sealed class PartyRow
 
     public string Name { get; set; } = "";
 
+    public PartyKind Kind { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     /// <summary>The plan the operator chose; null while the party has <see cref="DefaultPlan"/>.</summary>
@@ -67,6 +69,9 @@ public sealed class InvitationRow
     public Guid PartyId { get; set; }
 
     public Guid InvitedBy { get; set; }
+
+    /// <summary>What someone who accepts it becomes; never an owner.</summary>
+    public PartyRole Role { get; set; }
 
     /// <summary>SHA-256 of the token, in hex.</summary>
     public string TokenHash { get; set; } = "";
@@ -147,6 +152,9 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             _ => PartyAccess.OwnerOnly,
         };
 
+    internal async Task<bool> IsBusinessAsync(Guid partyId, CancellationToken cancellationToken) =>
+        await Parties.AnyAsync(p => p.Id == partyId && p.Kind == PartyKind.Business, cancellationToken);
+
     /// <summary>Times are stored as Unix milliseconds, so SQLite can compare and sort them.</summary>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
         configurationBuilder.Properties<DateTimeOffset>().HaveConversion<UnixMilliseconds>();
@@ -185,6 +193,7 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             e.HasKey(r => r.Id);
             e.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(r => r.Name).HasColumnName("name").HasMaxLength(AccountNames.MaxLength);
+            e.Property(r => r.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16);
             e.Property(r => r.CreatedAt).HasColumnName("created_at");
             e.Property(r => r.Plan).HasColumnName("plan").HasConversion<string>().HasMaxLength(16);
         });
@@ -210,6 +219,7 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             e.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(r => r.PartyId).HasColumnName("party_id");
             e.Property(r => r.InvitedBy).HasColumnName("invited_by");
+            e.Property(r => r.Role).HasColumnName("role").HasConversion<string>().HasMaxLength(16);
             e.Property(r => r.TokenHash).HasColumnName("token_hash").HasMaxLength(64);
             e.Property(r => r.ExpiresAt).HasColumnName("expires_at");
             e.Property(r => r.UsesLeft).HasColumnName("uses_left");

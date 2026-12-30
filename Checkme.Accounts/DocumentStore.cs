@@ -12,6 +12,9 @@ public enum RegisterStatus
     /// <summary>No such party, or the caller is no member of it.</summary>
     NotFound,
 
+    /// <summary>The caller is staff, and documents are for owners and members.</summary>
+    OwnerOrMemberOnly,
+
     /// <summary>Another party has the document.</summary>
     OtherParty,
 
@@ -25,19 +28,21 @@ public enum RegisterStatus
 /// </summary>
 public sealed class DocumentStore(AccountsDbContext db, TimeProvider clock)
 {
-    /// <summary>The party's documents, ended ones included, the oldest first; null when the caller is no member.</summary>
-    public async Task<IReadOnlyList<Document>?> ListAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken)
+    /// <summary>The party's documents, ended ones included, the oldest first.</summary>
+    public async Task<(PartyAccess Access, IReadOnlyList<Document> Documents)> ListAsync(
+        Guid accountId, Guid partyId, CancellationToken cancellationToken)
     {
-        if (await db.RoleAsync(accountId, partyId, cancellationToken) is null)
+        var access = Access(await db.RoleAsync(accountId, partyId, cancellationToken));
+        if (access != PartyAccess.Allowed)
         {
-            return null;
+            return (access, []);
         }
 
-        return await db.Documents
+        return (access, await db.Documents
             .Where(d => d.PartyId == partyId)
             .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id)
             .Select(d => new Document(d.Id, d.Kind, d.Name, d.Access, d.FeedsInventory, d.Ended))
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken));
     }
 
     /// <summary>
@@ -51,9 +56,10 @@ public sealed class DocumentStore(AccountsDbContext db, TimeProvider clock)
         // The transaction holds SQLite's write lock from its start: of two parties asking at once the second one
         // sees the first one's document.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        if (await db.RoleAsync(accountId, partyId, cancellationToken) is null)
+        var access = Access(await db.RoleAsync(accountId, partyId, cancellationToken));
+        if (access != PartyAccess.Allowed)
         {
-            return (RegisterStatus.NotFound, null);
+            return (access == PartyAccess.NotFound ? RegisterStatus.NotFound : RegisterStatus.OwnerOrMemberOnly, null);
         }
 
         var row = await db.Documents.SingleOrDefaultAsync(d => d.Id == wanted.Id, cancellationToken);
@@ -86,18 +92,40 @@ public sealed class DocumentStore(AccountsDbContext db, TimeProvider clock)
         return (status, new Document(row.Id, row.Kind, row.Name, row.Access, row.FeedsInventory, row.Ended));
     }
 
-    /// <summary>Ends the document for everyone, for good. False when the caller's party has no such document.</summary>
-    public async Task<bool> EndAsync(Guid accountId, Guid partyId, Guid documentId, CancellationToken cancellationToken) =>
-        await db.Documents
-            .Where(d => d.Id == documentId && d.PartyId == partyId
-                && db.Members.Any(m => m.PartyId == partyId && m.AccountId == accountId))
-            .ExecuteUpdateAsync(set => set.SetProperty(d => d.Ended, true), cancellationToken) > 0;
+    /// <summary>
+    /// Ends the document for everyone, for good. <see cref="PartyAccess.NotFound"/> also when the party has no such
+    /// document.
+    /// </summary>
+    public async Task<PartyAccess> EndAsync(Guid accountId, Guid partyId, Guid documentId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var access = Access(await db.RoleAsync(accountId, partyId, cancellationToken));
+        if (access != PartyAccess.Allowed)
+        {
+            return access;
+        }
+
+        var ended = await db.Documents
+            .Where(d => d.Id == documentId && d.PartyId == partyId)
+            .ExecuteUpdateAsync(set => set.SetProperty(d => d.Ended, true), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return ended > 0 ? PartyAccess.Allowed : PartyAccess.NotFound;
+    }
 
     /// <summary>What decides whether a call may reach the document; null when no party has registered the id.</summary>
     public async Task<DocumentGrant?> FindGrantAsync(Guid documentId, Guid? accountId, CancellationToken cancellationToken) =>
         await db.Documents
             .Where(d => d.Id == documentId)
             .Select(d => new DocumentGrant(
-                d.Kind, d.Access, d.Ended, db.Members.Any(m => m.PartyId == d.PartyId && m.AccountId == accountId)))
+                d.Kind, d.Access, d.Ended, db.Members.Any(m => m.PartyId == d.PartyId && m.AccountId == accountId
+                    && (m.Role == PartyRole.Owner || m.Role == PartyRole.Member))))
             .SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>A party's documents are for its owners and members.</summary>
+    private static PartyAccess Access(PartyRole? role) => role switch
+    {
+        PartyRole.Owner or PartyRole.Member => PartyAccess.Allowed,
+        null => PartyAccess.NotFound,
+        _ => PartyAccess.OwnerOrMemberOnly,
+    };
 }

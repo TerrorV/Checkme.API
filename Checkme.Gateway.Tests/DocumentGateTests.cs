@@ -16,7 +16,7 @@ namespace Checkme.Gateway.Tests;
 
 /// <summary>
 /// The real gateway on a real socket in front of the real Checkme.API, with one list and one store of each access.
-/// Anna and Boris share the party the documents belong to, Mallory has a party of their own, a guest has no account.
+/// Anna and Boris share the business the documents belong to, Stefan is staff of it, Mallory has a party of their own, a guest has no account.
 /// </summary>
 public sealed class ForwardingFixture : IAsyncLifetime
 {
@@ -45,11 +45,13 @@ public sealed class ForwardingFixture : IAsyncLifetime
         var anna = await _host.SignedIn("Anna");
         Callers["owner"] = anna;
         Callers["member"] = await _host.SignedIn("Boris");
+        Callers["staff"] = await _host.SignedIn("Stefan");
         Callers["other account"] = await _host.SignedIn("Mallory");
         Callers["guest"] = _host.Browser();
-        Party = await CreateParty(anna);
+        Party = await CreateParty(anna, "business");
         OtherParty = await CreateParty(Callers["other account"]);
         await Join(anna, Callers["member"], Party);
+        await Join(anna, Callers["staff"], Party, "staff");
 
         foreach (var access in Accesses)
         {
@@ -142,14 +144,14 @@ public sealed class DocumentGateTests(ForwardingFixture fixture) : IClassFixture
         var table = new TheoryData<string, string, string, HttpStatusCode>();
         foreach (var access in ForwardingFixture.Accesses)
         {
-            foreach (var caller in new[] { "owner", "member", "other account", "guest" })
+            foreach (var caller in new[] { "owner", "member", "staff", "other account", "guest" })
             {
                 foreach (var call in Calls)
                 {
                     table.Add(access, caller, call, (access, caller) switch
                     {
                         ("ended", _) => HttpStatusCode.NotFound,
-                        ("members", "other account") => HttpStatusCode.NotFound,
+                        ("members", "staff" or "other account") => HttpStatusCode.NotFound,
                         ("members", "guest") => HttpStatusCode.Unauthorized,
                         _ => HttpStatusCode.OK,
                     });
@@ -241,6 +243,7 @@ public sealed class DocumentGateTests(ForwardingFixture fixture) : IClassFixture
         await fixture.Register(id, collection, "link");
         await Refused("guest", id, HttpStatusCode.Unauthorized, "signed_out");
         await Refused("other account", id, HttpStatusCode.Forbidden, "not_registered");
+        await Refused("staff", id, HttpStatusCode.Forbidden, "not_registered");
         Assert.Equal(HttpStatusCode.NotFound, (await fixture.Api.GetAsync($"/api/v2/{collection}/{id}")).StatusCode);
 
         using var created = await Post("member", id);
@@ -438,6 +441,22 @@ public sealed class DocumentGateTests(ForwardingFixture fixture) : IClassFixture
 
         Assert.Equal(HttpStatusCode.NoContent, (await fixture.Callers["member"].DeleteAsync($"{fixture.Party}/documents/{id}")).StatusCode);
         await (await fixture.Callers["member"].GetAsync(path)).IsProblem(HttpStatusCode.NotFound, "not_found");
+    }
+
+    [Fact]
+    public async Task A_member_made_staff_loses_the_lists_and_one_made_a_member_gets_them_from_the_next_call_on()
+    {
+        var owner = fixture.Callers["owner"];
+        var tina = await fixture.Host.SignedIn("Tina");
+        await Join(owner, tina, fixture.Party);
+        var me = (await (await tina.GetAsync("/accounts/v1/me")).Json(HttpStatusCode.OK)).GetProperty("id");
+        var path = $"/api/v2/lists/{fixture.Documents["lists members"]}";
+        Assert.Equal(HttpStatusCode.OK, (await tina.GetAsync(path)).StatusCode);
+
+        await (await owner.PatchAsJsonAsync($"{fixture.Party}/members/{me}", new { role = "staff" })).Json(HttpStatusCode.OK);
+        await (await tina.GetAsync(path)).IsProblem(HttpStatusCode.NotFound, "not_found");
+        await (await owner.PatchAsJsonAsync($"{fixture.Party}/members/{me}", new { role = "member" })).Json(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await tina.GetAsync(path)).StatusCode);
     }
 
     /// <summary>GET with the path exactly as written; <c>{D}</c> and <c>{N}</c> are the members' list, <c>{link}</c> the open one.</summary>

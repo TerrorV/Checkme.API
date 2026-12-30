@@ -6,10 +6,11 @@ namespace Checkme.Gateway.Accounts;
 internal static partial class AccountEndpoints
 {
     private static async Task<IResult> ListDocuments(
-        Guid partyId, HttpContext context, DocumentStore documents, CancellationToken cancellationToken) =>
-        await documents.ListAsync(Caller(context), partyId, cancellationToken) is { } found
-            ? Results.Ok(found)
-            : AccountProblems.NotFound();
+        Guid partyId, HttpContext context, DocumentStore documents, CancellationToken cancellationToken)
+    {
+        var (access, found) = await documents.ListAsync(Caller(context), partyId, cancellationToken);
+        return access == PartyAccess.Allowed ? Results.Ok(found) : Refused(access);
+    }
 
     private static async Task<IResult> RegisterDocument(
         Guid partyId, Guid documentId, HttpContext context, DocumentStore documents, InventorySync inventory, ILoggerFactory loggers, CancellationToken cancellationToken)
@@ -60,6 +61,8 @@ internal static partial class AccountEndpoints
                 inventory.Update(partyId);
                 LogRegistered(Logger(loggers), Caller(context), kind.Value, access.Value, partyId);
                 return Results.Ok(document);
+            case RegisterStatus.OwnerOrMemberOnly:
+                return AccountProblems.OwnerOrMemberOnly();
             case RegisterStatus.OtherParty:
                 return AccountProblems.OtherParty();
             case RegisterStatus.OtherKind:
@@ -72,9 +75,10 @@ internal static partial class AccountEndpoints
     private static async Task<IResult> EndDocument(
         Guid partyId, Guid documentId, HttpContext context, DocumentStore documents, InventorySync inventory, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
-        if (!await documents.EndAsync(Caller(context), partyId, documentId, cancellationToken))
+        var access = await documents.EndAsync(Caller(context), partyId, documentId, cancellationToken);
+        if (access != PartyAccess.Allowed)
         {
-            return AccountProblems.NotFound();
+            return Refused(access);
         }
 
         inventory.Update(partyId);

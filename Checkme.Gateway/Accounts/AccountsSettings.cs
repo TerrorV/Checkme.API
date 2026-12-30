@@ -53,6 +53,12 @@ public sealed partial class AccountsSettings
     /// </summary>
     public required string? InventoryApiKey { get; init; }
 
+    /// <summary>
+    /// InventoryService knows the role <c>staff</c> and decides what they may do. While false the gateway refuses every
+    /// inventory call of staff: a version that does not know the role would treat them as members.
+    /// </summary>
+    public required bool StaffInventory { get; init; }
+
     /// <summary>The plan of parties for which the operator has not chosen one (<see cref="PlanCommand"/>).</summary>
     public required PartyPlan DefaultPlan { get; init; }
 
@@ -106,6 +112,7 @@ public sealed partial class AccountsSettings
             Providers = providers,
             ConnectionString = connectionString,
             InventoryApiKey = ReadInventoryApiKey(section["InventoryApiKey"]),
+            StaffInventory = section.GetValue("StaffInventory", false),
             DefaultPlan = ReadDefaultPlan(section["DefaultPlan"]),
             RateLimitPermits = permits,
             RateLimitWindow = window,
