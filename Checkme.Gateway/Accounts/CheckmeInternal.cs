@@ -14,13 +14,27 @@ internal sealed partial class CheckmeInternal(AccountsSettings settings, IProxyS
 
     private readonly HttpClient _client = ServiceAddress.CreateClient(TimeSpan.FromSeconds(30));
 
-    public void Dispose() => _client.Dispose();
+    /// <summary>
+    /// Nobody waits for a deletion, and Checkme.API writes its whole database file anew for it (about 15 seconds for 1 GB).
+    /// Giving up too early would only start that again.
+    /// </summary>
+    private readonly HttpClient _deleting = ServiceAddress.CreateClient(TimeSpan.FromMinutes(10));
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _deleting.Dispose();
+    }
 
     /// <summary>The status of the answer: a success when nothing of the documents is left.</summary>
+    /// <param name="documents">Those to delete.</param>
+    /// <param name="more">Another call follows. Only one without this removes the last traces, also those of the calls before.</param>
+    /// <param name="cancellationToken">Ends the call.</param>
     /// <exception cref="HttpRequestException">Checkme.API cannot be reached.</exception>
-    public async Task<int> DeleteDocumentsAsync(IReadOnlyCollection<(Guid Id, DocumentKind Kind)> documents, CancellationToken cancellationToken)
+    public async Task<int> DeleteDocumentsAsync(
+        IReadOnlyCollection<(Guid Id, DocumentKind Kind)> documents, bool more, CancellationToken cancellationToken)
     {
-        using var response = await PostAsync("delete-documents", new { lists = Of(DocumentKind.List), stores = Of(DocumentKind.Store) }, cancellationToken);
+        using var response = await PostAsync(_deleting, "delete-documents", new { lists = Of(DocumentKind.List), stores = Of(DocumentKind.Store), more }, cancellationToken);
         return (int)response.StatusCode;
 
         Guid[] Of(DocumentKind kind) => [.. documents.Where(document => document.Kind == kind).Select(document => document.Id)];
@@ -37,7 +51,7 @@ internal sealed partial class CheckmeInternal(AccountsSettings settings, IProxyS
         {
             foreach (var some in lists.Chunk(ListsPerCall))
             {
-                using var response = await PostAsync("picture-bytes", new { lists = some, except = new { list, picture } }, cancellationToken);
+                using var response = await PostAsync(_client, "picture-bytes", new { lists = some, except = new { list, picture } }, cancellationToken);
                 if (!response.IsSuccessStatusCode)
                 {
                     LogNoSize(logger, (int)response.StatusCode, null);
@@ -57,14 +71,14 @@ internal sealed partial class CheckmeInternal(AccountsSettings settings, IProxyS
         }
     }
 
-    private async Task<HttpResponseMessage> PostAsync(string call, object body, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> PostAsync(HttpClient client, string call, object body, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{ServiceAddress.Of(proxy, ServiceAddress.Checkme)}/api/internal/{call}")
         {
             Content = JsonContent.Create(body),
         };
         request.Headers.Add(InventoryGate.KeyHeader, settings.CheckmeApiKey);
-        return await _client.SendAsync(request, cancellationToken);
+        return await client.SendAsync(request, cancellationToken);
     }
 
     [LoggerMessage(EventId = 35, Level = LogLevel.Warning, Message = "Checkme.API does not say how much the pictures of a party take (status {Status}); a picture was refused")]

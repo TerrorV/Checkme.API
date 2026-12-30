@@ -57,7 +57,10 @@ public static class InternalEndpoints
         context.Request.Headers[KeyHeader] is [{ } sent]
         && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(sent), Encoding.UTF8.GetBytes(key));
 
-    /// <summary><c>204</c> when nothing of them is left, <c>503</c> when the call has to be repeated.</summary>
+    /// <summary>
+    /// <c>204</c> when nothing of them is left (with <c>more</c>: but for traces, which the last call removes), <c>503</c>
+    /// when the call has to be repeated.
+    /// </summary>
     private static async Task<Results<NoContent, ProblemHttpResult, ValidationProblem>> DeleteDocuments(
         DeleteDocumentsRequest body, IDocumentEraser eraser, CancellationToken cancellationToken)
     {
@@ -66,7 +69,7 @@ public static class InternalEndpoints
             return Invalid(body.Lists is null ? "lists" : "stores", "A list of IDs is required.");
         }
 
-        return await eraser.EraseAsync(body.Lists, body.Stores, cancellationToken)
+        return await eraser.EraseAsync(body.Lists, body.Stores, body.More, cancellationToken)
             ? TypedResults.NoContent()
             : TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Not everything could be deleted. Repeat the call.");
     }
@@ -78,7 +81,7 @@ public static class InternalEndpoints
             : TypedResults.Ok(new PictureBytesResponse(
                 await pictures.GetSizeAsync(body.Lists, body.Except?.List, body.Except?.Picture, cancellationToken)));
 
-    private sealed record DeleteDocumentsRequest(IReadOnlyCollection<Guid>? Lists, IReadOnlyCollection<Guid>? Stores);
+    private sealed record DeleteDocumentsRequest(IReadOnlyCollection<Guid>? Lists, IReadOnlyCollection<Guid>? Stores, bool More = false);
 
     private sealed record PictureBytesRequest(IReadOnlyCollection<Guid>? Lists, PictureOfList? Except);
 

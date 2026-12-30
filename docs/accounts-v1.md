@@ -195,10 +195,10 @@ The policy covers both apps. A client that needs anything from another origin (a
 
 The gateway needs the key of Checkme.API (`Access:ApiKey` there) in `Accounts:CheckmeApiKey`. The calls are described in [api-v2.md](api-v2.md), "Internal calls"; the address is that of the cluster `checkme` in `ReverseProxy`.
 
-- **Deleting.** After a party was deleted here, alone or with the account of its last member, the gateway has the contents of all its documents deleted, 50 to a call, once calls that create one of them have ended. What fails is tried again until it has worked, as with InventoryService below, also after a restart. The same is done at the first start with a key for parties deleted before there was one, and for those deleted before CM-141.
+- **Deleting.** After a party was deleted here, alone or with the account of its last member, the gateway has the contents of all its documents deleted, 50 to a call (all but the last with `more`), once calls that create one of them have ended. What fails is tried again until it has worked, as with InventoryService below, also after a restart. The same is done at the first start with a key for parties deleted before there was one, and for those deleted before CM-141.
 - **Size of the pictures**, for the limit above.
 
-Deleted means that neither the database file nor its log nor the folder of the pictures has it any more. Not reached: backups made before (they go when newer ones replace them), and names that had been replaced or removed inside Checkme.API before CM-141, whose traces can stay in unused parts of the database file until SQLite writes there again; `VACUUM` with the service stopped removes these once and for all.
+Deleted means that neither the database file nor its log nor the folder of the pictures has it any more. Checkme.API writes its database file anew for that, so names that had been replaced or removed earlier, in any list, leave no trace after it either; until the next such deletion, unused parts of the file can still hold some. Not reached: backups made before (they go when newer ones replace them).
 
 ## What InventoryService gets
 

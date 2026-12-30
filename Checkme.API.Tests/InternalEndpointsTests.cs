@@ -54,9 +54,14 @@ public sealed class InternalEndpointsTests(CheckmeApiFactory factory) : IClassFi
         var (list, kept, store) = (await NewList(client), await NewList(client), Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/v2/stores", new { id = store, name = "Shop" })).StatusCode);
 
-        for (var round = 0; round < 2; round++)
+        foreach (var body in new object[]
         {
-            using var response = await Post(client, Delete, new { lists = new[] { list, Guid.NewGuid() }, stores = new[] { store } });
+            new { lists = new[] { list, Guid.NewGuid() }, stores = new[] { store }, more = true },
+            new { lists = new[] { list, Guid.NewGuid() }, stores = new[] { store } },
+            new { lists = Array.Empty<Guid>(), stores = Array.Empty<Guid>(), more = false },
+        })
+        {
+            using var response = await Post(client, Delete, body);
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         }
 
@@ -93,6 +98,7 @@ public sealed class InternalEndpointsTests(CheckmeApiFactory factory) : IClassFi
     [InlineData(Delete, "{}")]
     [InlineData(Delete, """{"lists":[]}""")]
     [InlineData(Delete, """{"lists":["x"],"stores":[]}""")]
+    [InlineData(Delete, """{"lists":[],"stores":[],"more":"yes"}""")]
     [InlineData(PictureBytes, "{}")]
     [InlineData(PictureBytes, "")]
     public async Task A_malformed_body_is_400(string path, string body)

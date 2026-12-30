@@ -51,7 +51,7 @@ public sealed class ContentsSyncTests : IAsyncLifetime
         {
             Assert.Equal($"POST {Delete}", $"{call.Method} {call.Target}");
             Assert.Equal(Key, call.Headers["X-Api-Key"]);
-            Assert.Equal($$"""{"lists":["{{list}}"],"stores":["{{store}}"]}""", call.Body);
+            Assert.Equal($$"""{"lists":["{{list}}"],"stores":["{{store}}"],"more":false}""", call.Body);
         });
         await Eventually.True(() => _host.Log.Entries.Any(entry => entry.Contains("Checkme.API knows all parties again")), "the all-clear");
         Assert.Single(_host.Log.Entries, entry => entry.StartsWith("Warning Checkme.Gateway.Accounts.ContentsSync"));
@@ -80,6 +80,7 @@ public sealed class ContentsSyncTests : IAsyncLifetime
         Assert.Equal(lists.Order(), _checkme.Calls
             .SelectMany(call => JsonDocument.Parse(call.Body).RootElement.GetProperty("lists").EnumerateArray().Select(id => id.GetGuid()))
             .Order());
+        Assert.Equal([true, true, false], _checkme.Calls.Select(call => JsonDocument.Parse(call.Body).RootElement.GetProperty("more").GetBoolean()));
     }
 
     /// <summary>One made by a call that was let in before would otherwise stay for good.</summary>

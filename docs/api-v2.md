@@ -84,7 +84,7 @@ For the gateway only, which forwards no call to these paths; they are not in `op
 
 | Call | Result |
 | --- | --- |
-| `POST /api/internal/delete-documents { lists: guid[], stores: guid[] }` | `204`: nothing of these lists and stores is left, neither items, changes and ops nor pictures, and their names are in the database's files no more. What does not exist counts as deleted. `503` when not everything could be deleted, for example while somebody was reading the database: what could be is, and the call has to be repeated. `400` when a field is absent. |
+| `POST /api/internal/delete-documents { lists: guid[], stores: guid[], more?: bool }` | `204`: nothing of these lists and stores is left, neither items, changes and ops nor pictures, and their names are in the database's files no more. For the names the whole database file is written anew, during which writers wait, so with many documents every call but the last has `more: true`: its `204` does not cover traces of the names in the files, and the next `204` to a call without `more` covers those of all calls before it. What does not exist counts as deleted. `503` when not everything could be deleted, for example while somebody was reading the database: what could be is, and the call has to be repeated. `400` when `lists` or `stores` is absent. |
 | `POST /api/internal/picture-bytes { lists: guid[], except?: { list: guid, picture: guid } }` | `200 { bytes: long }`: what the pictures of these lists take together, counted as in rule 13, without the picture named in `except`. `400` when `lists` is absent. |
 
 A list that was deleted can be created again under its ID by anyone who may create lists; the gateway lets nobody do that with one of a deleted party.

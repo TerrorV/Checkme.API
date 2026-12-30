@@ -38,9 +38,12 @@ internal sealed partial class ContentsSync(
             return false;
         }
 
+        // From the first one whenever something fails: only the last call says that nothing is left of any of them.
+        var left = documents.Count;
         foreach (var some in documents.Chunk(DocumentsPerCall))
         {
-            var status = await checkme.DeleteDocumentsAsync(some, cancellationToken);
+            left -= some.Length;
+            var status = await checkme.DeleteDocumentsAsync(some, more: left > 0, cancellationToken);
             if (status is < 200 or > 299)
             {
                 Refused(partyId, status);
