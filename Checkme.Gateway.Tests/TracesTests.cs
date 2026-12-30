@@ -219,6 +219,10 @@ public sealed class TracesTests : IAsyncLifetime
     {
         var anna = await _host.SignedIn("Gone Anna");
         await NoTraces();
+
+        // When the last connection closes, SQLite moves the log into the file and deletes it, and nothing would be left to
+        // find. The gateway's own connections are no help: other tests close the pools of the whole process.
+        await using var open = await OpenAsync("SELECT COUNT(*) FROM accounts;");
         await using (await ReadAsync())
         {
             Assert.Equal(HttpStatusCode.NoContent, (await anna.DeleteAsync(Me)).StatusCode);
@@ -274,7 +278,7 @@ public sealed class TracesTests : IAsyncLifetime
         var party = await DocumentRegistryTests.CreateParty(anna);
         await DocumentRegistryTests.Join(anna, boris, party);
         await NoTraces();
-        Assert.Equal(1, Entries(Removed));
+        await Eventually.True(() => Entries(Removed) == 1, "the pass of the start");
         var hash = await _host.WithDatabase(db => db.Invitations.Select(i => i.TokenHash).SingleAsync());
         var borisId = (await (await boris.GetAsync(Me)).Json(HttpStatusCode.OK)).GetProperty("id").GetGuid();
         Assert.Contains(hash, Files());
@@ -345,12 +349,15 @@ public sealed class TracesTests : IAsyncLifetime
     private int Entries(string beginning) => _host.Log.Entries.Count(entry => entry.StartsWith(beginning));
 
     /// <summary>Somebody who reads the database as it is now, until disposed.</summary>
-    private async Task<SqliteConnection> ReadAsync()
+    private Task<SqliteConnection> ReadAsync() => OpenAsync("BEGIN; SELECT COUNT(*) FROM accounts;");
+
+    /// <summary>A connection that is in no pool, after <paramref name="sql"/>.</summary>
+    private async Task<SqliteConnection> OpenAsync(string sql)
     {
         var connection = new SqliteConnection($"Data Source={_host.DatabasePath};Pooling=False");
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
-        command.CommandText = "BEGIN; SELECT COUNT(*) FROM accounts;";
+        command.CommandText = sql;
         await command.ExecuteScalarAsync();
         return connection;
     }
