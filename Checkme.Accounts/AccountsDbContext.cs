@@ -174,6 +174,16 @@ public sealed class ExportRow
     public long? Bytes { get; set; }
 }
 
+/// <summary>
+/// Table <c>traces</c>: a deletion after which the database's files may still have names that no row has any more
+/// (<see cref="TraceStore"/>). Written in the transaction of the deletion, so that none is forgotten when the gateway stops.
+/// </summary>
+public sealed class TraceRow
+{
+    /// <summary>Counts up and is never used again.</summary>
+    public long Id { get; set; }
+}
+
 /// <summary>EF Core context for the accounts database, a SQLite file of its own (accounts-v1.md rule 6).</summary>
 public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : DbContext(options)
 {
@@ -196,6 +206,8 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
     public DbSet<NewPartyRow> NewParties => Set<NewPartyRow>();
 
     public DbSet<ExportRow> Exports => Set<ExportRow>();
+
+    public DbSet<TraceRow> Traces => Set<TraceRow>();
 
     /// <summary>Null when there is no such party or the account does not belong to it.</summary>
     internal async Task<PartyRole?> RoleAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken) =>
@@ -345,6 +357,13 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             e.Property(r => r.ExpiresAt).HasColumnName("expires_at");
             e.Property(r => r.Bytes).HasColumnName("bytes");
             e.HasIndex(r => r.PartyId).IsUnique();
+        });
+
+        modelBuilder.Entity<TraceRow>(e =>
+        {
+            e.ToTable("traces");
+            e.HasKey(r => r.Id);
+            e.Property(r => r.Id).HasColumnName("id");
         });
     }
 

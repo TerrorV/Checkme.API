@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Checkme.DAL.Abstract\Checkme.DAL.Abstract.csproj" />
+    <ProjectReference Include="..\Checkme.Sqlite\Checkme.Sqlite.csproj" />
   </ItemGroup>
 
   <ItemGroup>

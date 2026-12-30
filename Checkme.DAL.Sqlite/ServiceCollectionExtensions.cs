@@ -1,4 +1,5 @@
 using Checkme.DAL.Abstract;
+using Checkme.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;

@@ -347,6 +347,18 @@ namespace Checkme.Accounts.Migrations
                     b.ToTable("sessions", (string)null);
                 });
 
+            modelBuilder.Entity("Checkme.Accounts.TraceRow", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("traces", (string)null);
+                });
+
             modelBuilder.Entity("Checkme.Accounts.ExportRow", b =>
                 {
                     b.HasOne("Checkme.Accounts.PartyRow", null)

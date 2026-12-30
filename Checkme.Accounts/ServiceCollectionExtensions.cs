@@ -1,3 +1,4 @@
+using Checkme.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -14,7 +15,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddSingleton(new DefaultPlan(defaultPlan));
         services.AddSingleton(limits ?? new AccountLimits());
-        services.AddDbContext<AccountsDbContext>(options => options.UseSqlite(connectionString));
+        services.AddDbContext<AccountsDbContext>(options => options.UseSqlite(connectionString).AddInterceptors(SecureDelete.Instance));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<SessionStore>();
         services.TryAddScoped<PartyStore>();
@@ -25,6 +26,7 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<FreePhotoStore>();
         services.TryAddScoped<ExportStore>();
         services.TryAddScoped<RecordStore>();
+        services.TryAddScoped<TraceStore>();
         return services;
     }
 

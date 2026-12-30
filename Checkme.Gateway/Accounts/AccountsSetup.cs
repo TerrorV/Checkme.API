@@ -44,6 +44,8 @@ public static partial class AccountsSetup
         services.AddSingleton<InventorySync>();
         services.AddSingleton<CheckmeInternal>();
         services.AddSingleton<ContentsSync>();
+        services.AddSingleton<TraceRemover>();
+        services.AddHostedService(provider => provider.GetRequiredService<TraceRemover>());
         services.AddSingleton<ExportFiles>();
         services.AddSingleton<PartyExporter>();
         services.AddHostedService(provider => provider.GetRequiredService<PartyExporter>());

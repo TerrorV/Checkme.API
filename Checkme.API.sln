@@ -25,6 +25,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Checkme.Gateway.Tests", "Ch
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Checkme.Accounts", "Checkme.Accounts\Checkme.Accounts.csproj", "{D50E5181-DFF4-423B-802E-0572D7793162}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Checkme.Sqlite", "Checkme.Sqlite\Checkme.Sqlite.csproj", "{A625CA05-7F20-4253-A046-B941A06707DB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -167,6 +169,18 @@ Global
 		{D50E5181-DFF4-423B-802E-0572D7793162}.Release|x64.Build.0 = Release|Any CPU
 		{D50E5181-DFF4-423B-802E-0572D7793162}.Release|x86.ActiveCfg = Release|Any CPU
 		{D50E5181-DFF4-423B-802E-0572D7793162}.Release|x86.Build.0 = Release|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Debug|x64.Build.0 = Debug|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Debug|x86.Build.0 = Debug|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Release|x64.ActiveCfg = Release|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Release|x64.Build.0 = Release|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Release|x86.ActiveCfg = Release|Any CPU
+		{A625CA05-7F20-4253-A046-B941A06707DB}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

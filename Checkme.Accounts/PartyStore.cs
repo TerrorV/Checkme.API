@@ -263,7 +263,7 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ac
     /// <summary>
     /// Takes <paramref name="memberId"/> out of the party: an owner anyone, all others only themselves. The last owner
     /// cannot leave. When someone is removed by another person, the party's invitations are withdrawn too: the one
-    /// removed may know a token and would walk straight back in.
+    /// removed may know a token and would walk straight back in. Traces are left (<see cref="TraceStore"/>).
     /// </summary>
     public async Task<MemberChange> RemoveAsync(
         Guid accountId, Guid partyId, Guid memberId, CancellationToken cancellationToken)
@@ -297,13 +297,15 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ac
             await db.Invitations.Where(i => i.PartyId == partyId).ExecuteDeleteAsync(cancellationToken);
         }
 
+        await NoteTracesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return MemberChange.Done;
     }
 
     /// <summary>
     /// Deletes the party with its members and invitations and ends its documents, for good. Its stock and what is in its
-    /// documents are still to be deleted then: <see cref="InventoryStore"/>, <see cref="DocumentStore"/>.
+    /// documents are still to be deleted then: <see cref="InventoryStore"/>, <see cref="DocumentStore"/>; and so are the
+    /// traces of its names in this database's files: <see cref="TraceStore"/>.
     /// </summary>
     public async Task<PartyAccess> DeleteAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken)
     {
@@ -312,6 +314,7 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ac
         if (access == PartyAccess.Allowed)
         {
             await DeletePartyAsync(partyId, cancellationToken);
+            await NoteTracesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
 
@@ -321,7 +324,7 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ac
     /// <summary>
     /// Deletes the account with its sessions, its memberships, the invitations it made and the parties of which it is
     /// the only member. Returns those parties; null when the account is the only owner of a party with other members,
-    /// and then nothing is changed.
+    /// and then nothing is changed. What is still to be done after it is as with <see cref="DeleteAsync"/>.
     /// </summary>
     public async Task<IReadOnlyList<Guid>?> DeleteAccountAsync(Guid accountId, CancellationToken cancellationToken)
     {
@@ -348,6 +351,7 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ac
         }
 
         await db.Accounts.Where(a => a.Id == accountId).ExecuteDeleteAsync(cancellationToken);
+        await NoteTracesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return deleted;
     }
@@ -361,6 +365,13 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ac
         db.DeletedParties.Add(new DeletedPartyRow { Id = partyId, DeletedAt = clock.GetUtcNow() });
         await db.SaveChangesAsync(cancellationToken);
         await db.Parties.Where(p => p.Id == partyId).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>Call in the transaction of a deletion, once.</summary>
+    private async Task NoteTracesAsync(CancellationToken cancellationToken)
+    {
+        db.Traces.Add(new TraceRow());
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     private Task WithdrawInvitationsAsync(Guid partyId, PartyRole role, CancellationToken cancellationToken) =>

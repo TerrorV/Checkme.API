@@ -267,7 +267,7 @@ internal static partial class AccountEndpoints
     }
 
     private static async Task<IResult> DeleteMe(
-        HttpContext context, PartyStore parties, InventorySync inventory, ContentsSync contents, PartyExporter exporter, SessionCookie cookie, ILoggerFactory loggers, CancellationToken cancellationToken)
+        HttpContext context, PartyStore parties, InventorySync inventory, ContentsSync contents, TraceRemover traces, PartyExporter exporter, SessionCookie cookie, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         if (await parties.DeleteAccountAsync(Caller(context), cancellationToken) is not { } deletedParties)
         {
@@ -282,6 +282,7 @@ internal static partial class AccountEndpoints
             LogPartyDeleted(Logger(loggers), Caller(context), partyId);
         }
 
+        traces.Wake();
         LogAccountDeleted(Logger(loggers), Caller(context));
         cookie.Delete(context.Response);
         return Results.NoContent();
@@ -377,7 +378,7 @@ internal static partial class AccountEndpoints
     }
 
     private static async Task<IResult> DeleteParty(
-        Guid partyId, HttpContext context, PartyStore parties, InventorySync inventory, ContentsSync contents, PartyExporter exporter, ILoggerFactory loggers, CancellationToken cancellationToken)
+        Guid partyId, HttpContext context, PartyStore parties, InventorySync inventory, ContentsSync contents, TraceRemover traces, PartyExporter exporter, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var access = await parties.DeleteAsync(Caller(context), partyId, cancellationToken);
         if (access != PartyAccess.Allowed)
@@ -388,6 +389,7 @@ internal static partial class AccountEndpoints
         exporter.Stop(partyId);
         inventory.Update(partyId);
         contents.Update(partyId);
+        traces.Wake();
         LogPartyDeleted(Logger(loggers), Caller(context), partyId);
         return Results.NoContent();
     }
@@ -417,7 +419,7 @@ internal static partial class AccountEndpoints
     }
 
     private static async Task<IResult> RemoveMember(
-        Guid partyId, Guid memberId, HttpContext context, PartyStore parties, ILoggerFactory loggers, CancellationToken cancellationToken)
+        Guid partyId, Guid memberId, HttpContext context, PartyStore parties, TraceRemover traces, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var change = await parties.RemoveAsync(Caller(context), partyId, memberId, cancellationToken);
         if (change != MemberChange.Done)
@@ -425,6 +427,7 @@ internal static partial class AccountEndpoints
             return Refused(change);
         }
 
+        traces.Wake();
         LogMemberRemoved(Logger(loggers), Caller(context), memberId, partyId);
         return Results.NoContent();
     }
