@@ -37,6 +37,17 @@ public sealed class ForwardedHeadersTests(CheckmeApiFactory factory) : IClassFix
     }
 
     [Fact]
+    public async Task All_addresses_of_one_IPv6_connection_are_one_client()
+    {
+        using var host = Host(forwardedHeaders: true);
+        using var client = host.CreateClient();
+
+        Assert.Equal(HttpStatusCode.NotFound, await Get(client, peer: "127.0.0.1", forwardedFor: "2001:db8:1:2::1"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Get(client, peer: "127.0.0.1", forwardedFor: "2001:db8:1:2:ffff::9"));
+        Assert.Equal(HttpStatusCode.NotFound, await Get(client, peer: "127.0.0.1", forwardedFor: "2001:db8:1:3::1"));
+    }
+
+    [Fact]
     public async Task Enabled_but_from_a_remote_peer_the_header_is_ignored()
     {
         using var host = Host(forwardedHeaders: true);

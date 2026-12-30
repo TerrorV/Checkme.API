@@ -251,8 +251,8 @@ public sealed class InventoryGateTests : IAsyncLifetime
     [InlineData("{party}/../../../api/internal/parties/{id}")]
     [InlineData("{party}/../inventory/api/internal/parties/{id}")]
     [InlineData("{party}/%2e%2e/%2e%2e/%2e%2e/inventory/api/internal/parties/{id}")]
-    [InlineData("http://app.example{party}/api/internal/parties/{id}")]
-    [InlineData("http://app.example/api/internal/parties/{id}")]
+    [InlineData("http://app.test{party}/api/internal/parties/{id}")]
+    [InlineData("http://app.test/api/internal/parties/{id}")]
     [InlineData("/api/internal/parties/{id}")]
     [InlineData("/inventory/api/internal/parties/{id}")]
     [InlineData("/INVENTORY/api/internal/parties/{id}")]
@@ -422,7 +422,7 @@ public sealed class InventoryGateTests : IAsyncLifetime
         await socket.ConnectAsync(IPAddress.Loopback, _host.Browser().BaseAddress!.Port);
         await using var stream = socket.GetStream();
         await stream.WriteAsync(Encoding.Latin1.GetBytes(
-            $"{method} {target} HTTP/1.1\r\nHost: app.example\r\nOrigin: {AccountsHost.Origin}\r\nCookie: {cookie}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+            $"{method} {target} HTTP/1.1\r\nHost: app.test\r\nOrigin: {AccountsHost.Origin}\r\nCookie: {cookie}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
         using var reader = new StreamReader(stream);
         return await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(30));
     }

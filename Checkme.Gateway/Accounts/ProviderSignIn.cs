@@ -174,13 +174,13 @@ internal static partial class ProviderSignIn
 
         // The claim's issuer is that of the checked ID token, not the name in our configuration: when a provider is
         // configured anew under an old name, its subjects are other people. For Facebook it is the scheme's name.
-        await AccountEndpoints.BeginSession(
+        var refused = await AccountEndpoints.BeginSession(
             context.HttpContext,
             context.Scheme.Name,
             issuer: subject.Issuer,
             subject.Value,
             AccountNames.FromProvider(context.Principal.FindFirst(Name)?.Value));
-        SendBack(context.HttpContext, context.ReturnUri, outcome: null);
+        SendBack(context.HttpContext, context.ReturnUri, outcome: refused is null ? null : Failed);
     }
 
     private static void SendBack(HttpContext context, string? returnUrl, string? outcome)

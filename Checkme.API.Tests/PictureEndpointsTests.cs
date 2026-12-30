@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Checkme.Tests;
@@ -141,6 +142,27 @@ public sealed class PictureEndpointsTests(CheckmeApiFactory factory) : IClassFix
         {
             await Problem(response, expected);
         }
+    }
+
+    [Fact]
+    public async Task A_body_that_says_it_is_too_long_can_be_sent_to_its_end()
+    {
+        // A proxy sends it to the end before it looks at the answer: a connection cut before that is a 502 to the caller.
+        using var host = new CheckmeApiFactory();
+        host.UseKestrel(0);
+        using var client = host.CreateClient();
+        var address = client.BaseAddress!;
+        var url = PictureUrl(await CreateList(client), Guid.NewGuid());
+        using var connection = new TcpClient();
+        await connection.ConnectAsync(address.Host, address.Port);
+        await using var stream = connection.GetStream();
+        const int length = 16 * 1024 * 1024;
+
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"PUT {url} HTTP/1.1\r\nHost: {address.Authority}\r\nContent-Length: {length}\r\n\r\n"));
+        await stream.WriteAsync(new byte[length]);
+
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        Assert.StartsWith("HTTP/1.1 413 ", await reader.ReadLineAsync());
     }
 
     [Fact]

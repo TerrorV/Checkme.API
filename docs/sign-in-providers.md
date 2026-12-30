@@ -26,6 +26,8 @@ Registering the app and entering a real secret is an owner action (CM-106). It n
 
 4. Test sign-in must be off (`Accounts:TestSignIn`); the gateway refuses to start with both. Restart it. The provider is now in `GET /accounts/v1/providers`.
 
+5. The https address usually ends at a reverse proxy in front of the gateway. Then set `Gateway__TrustedProxies` to the proxy's address (README "Gateway: accounts"); without it all people count as one address, and the limits on sign-ins soon turn everyone away. `Accounts:AllowInsecureHttp` must be off too.
+
 What we ask for: the scopes `openid profile`, at Facebook `public_profile`. Never the e-mail address, so do not add it at the provider. What we keep: the subject (a meaningless ID) and a first display name. Tokens of the provider are used once and forgotten.
 
 An account belongs to the provider's issuer and subject. So:

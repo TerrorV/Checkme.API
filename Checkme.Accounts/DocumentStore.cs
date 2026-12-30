@@ -20,13 +20,16 @@ public enum RegisterStatus
 
     /// <summary>The party has it as the other kind, and a kind never changes.</summary>
     OtherKind,
+
+    /// <summary>The party has as many documents as <see cref="AccountLimits.DocumentsPerParty"/> allows.</summary>
+    TooMany,
 }
 
 /// <summary>
 /// Which list or store belongs to which party, and who may open it (accounts-v1.md, "Forwarded calls"). An id is
 /// registered once: a party keeps it for good, also after the document has ended.
 /// </summary>
-public sealed class DocumentStore(AccountsDbContext db, TimeProvider clock)
+public sealed class DocumentStore(AccountsDbContext db, AccountLimits limits, TimeProvider clock)
 {
     /// <summary>The party's documents, ended ones included, the oldest first.</summary>
     public async Task<(PartyAccess Access, IReadOnlyList<Document> Documents)> ListAsync(
@@ -76,6 +79,12 @@ public sealed class DocumentStore(AccountsDbContext db, TimeProvider clock)
         var status = row is null ? RegisterStatus.Created : RegisterStatus.Known;
         if (row is null)
         {
+            if (limits.DocumentsPerParty is { } most
+                && await db.Documents.CountAsync(d => d.PartyId == partyId, cancellationToken) >= most)
+            {
+                return (RegisterStatus.TooMany, null);
+            }
+
             row = new DocumentRow { Id = wanted.Id, PartyId = partyId, Kind = wanted.Kind, CreatedAt = clock.GetUtcNow() };
             db.Documents.Add(row);
         }

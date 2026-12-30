@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Threading.RateLimiting;
 using Checkme.Accounts;
 using Yarp.ReverseProxy.Transforms;
@@ -15,13 +14,14 @@ public static partial class AccountsSetup
     {
         services.AddSingleton(settings);
         services.AddSingleton<SessionCookie>();
-        services.AddAccountsSqlite(settings.ConnectionString, settings.DefaultPlan);
+        services.AddAccountsSqlite(settings.ConnectionString, settings.DefaultPlan, settings.Limits);
+        services.AddSingleton<SignInLimits>();
         services.AddProviderSignIn(settings);
         services.AddRateLimiter(limiter =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             limiter.AddPolicy(RateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                ClientAddress.Of(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = settings.RateLimitPermits,
@@ -32,8 +32,7 @@ public static partial class AccountsSetup
             {
                 if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
                 {
-                    rejected.HttpContext.Response.Headers.RetryAfter =
-                        Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+                    AccountProblems.SetRetryAfter(rejected.HttpContext, retryAfter);
                 }
 
                 await AccountProblems.RateLimited().ExecuteAsync(rejected.HttpContext);

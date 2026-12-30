@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Checkme.Gateway.Accounts;
 
 /// <summary>The problem documents of accounts-v1.md, each with its stable <c>code</c>.</summary>
@@ -33,12 +35,25 @@ internal static class AccountProblems
 
     public static IResult OtherParty() => Problem(StatusCodes.Status409Conflict, "other_party", "Another party has this document.");
 
+    public static IResult TooManyParties(string title) => Problem(StatusCodes.Status409Conflict, "too_many_parties", title);
+
+    /// <summary>The same for a day only; with <see cref="SetRetryAfter"/>.</summary>
+    public static IResult TooManyNewParties() =>
+        Problem(StatusCodes.Status429TooManyRequests, "too_many_new_parties", "You made as many households and businesses today as one person can.");
+
+    public static IResult TooManyDocuments() =>
+        Problem(StatusCodes.Status409Conflict, "too_many_documents", "There is no room for another list or store.");
+
     /// <summary>One answer for unknown, used up, expired and withdrawn: it tells a guesser nothing.</summary>
     public static IResult InvitationInvalid() => Problem(StatusCodes.Status404NotFound, "invitation_invalid", "The invitation is not valid.");
 
     public static IResult TooLarge() => Problem(StatusCodes.Status413PayloadTooLarge, "too_large", "Request body too large.");
 
     public static IResult RateLimited() => Problem(StatusCodes.Status429TooManyRequests, "rate_limited", "Too many requests. Retry later.");
+
+    /// <summary>In whole seconds, at least one.</summary>
+    public static void SetRetryAfter(HttpContext context, TimeSpan wait) =>
+        context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
 
     private static IResult Problem(int status, string code, string title) =>
         Results.Problem(statusCode: status, title: title, extensions: Code(code));

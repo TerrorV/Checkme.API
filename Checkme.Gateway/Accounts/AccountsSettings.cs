@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Checkme.Accounts;
 
@@ -27,11 +28,16 @@ public sealed class ProviderSettings
 
 /// <summary>
 /// Configuration section <c>Accounts</c> plus <c>ConnectionStrings:Accounts</c>, checked at start (accounts-v1.md
-/// rules 3 to 5): a gateway that would sign people in insecurely does not start.
+/// rules 3 to 5 and "Limits"): a gateway that would sign people in insecurely does not start.
 /// </summary>
 public sealed partial class AccountsSettings
 {
     public const string Section = "Accounts";
+
+    /// <summary>What stands in place of a number for no limit.</summary>
+    private const string Unlimited = "unlimited";
+
+    private const string PrivateOnly = "It is for test hosts at a loopback or private address only.";
 
     /// <summary>The one origin of the app as a browser writes it in <c>Origin</c>, e.g. <c>https://app.example</c>.</summary>
     public required string PublicOrigin { get; init; }
@@ -66,6 +72,15 @@ public sealed partial class AccountsSettings
     public required int RateLimitPermits { get; init; }
 
     public required TimeSpan RateLimitWindow { get; init; }
+
+    /// <summary>How much one person and one party may have.</summary>
+    public required AccountLimits Limits { get; init; }
+
+    /// <summary>Sign-ins that one address may have in an hour. Null: no limit.</summary>
+    public required int? SignInsPerHour { get; init; }
+
+    /// <summary>Accounts that may be made from one address in an hour. Null: no limit.</summary>
+    public required int? NewAccountsPerHour { get; init; }
 
     /// <summary>Null when <c>Accounts:Enabled</c> is not true; then nothing else in the section is looked at.</summary>
     /// <exception cref="InvalidOperationException">The configuration is refused; the message names the setting.</exception>
@@ -104,19 +119,49 @@ public sealed partial class AccountsSettings
             throw Refused("Accounts:RateLimit needs a PermitLimit of 1 or more and a Window longer than zero.");
         }
 
+        var origin = ReadOrigin(section["PublicOrigin"], allowInsecureHttp);
+        var isPublic = !PrivateHost.IsPrivate(new Uri(origin).Host);
+        if (isPublic && testSignIn)
+        {
+            throw Refused($"Accounts:TestSignIn lets anyone in under any name, and Accounts:PublicOrigin ({origin}) is a public address. {PrivateOnly}");
+        }
+
+        if (isPublic && allowInsecureHttp)
+        {
+            throw Refused($"Accounts:AllowInsecureHttp leaves sessions unprotected, and Accounts:PublicOrigin ({origin}) is a public address. {PrivateOnly}");
+        }
+
+        var defaultPlan = ReadDefaultPlan(section["DefaultPlan"]);
+        // Where only friends come in, or everyone may have everything, there is no limit that nobody asked for.
+        var limited = isPublic && defaultPlan != PartyPlan.Unlimited;
         return new AccountsSettings
         {
-            PublicOrigin = ReadOrigin(section["PublicOrigin"], allowInsecureHttp),
+            PublicOrigin = origin,
             AllowInsecureHttp = allowInsecureHttp,
             TestSignIn = testSignIn,
             Providers = providers,
             ConnectionString = connectionString,
             InventoryApiKey = ReadInventoryApiKey(section["InventoryApiKey"]),
             StaffInventory = section.GetValue("StaffInventory", false),
-            DefaultPlan = ReadDefaultPlan(section["DefaultPlan"]),
+            DefaultPlan = defaultPlan,
+            Limits = new AccountLimits(
+                PartiesPerOwner: ReadLimit("PartiesPerOwner", 10),
+                NewPartiesPerDay: ReadLimit("NewPartiesPerDay", 5),
+                DocumentsPerParty: ReadLimit("DocumentsPerParty", 1000)),
+            SignInsPerHour = ReadLimit("SignInsPerHour", 100),
+            NewAccountsPerHour = ReadLimit("NewAccountsPerHour", 20),
             RateLimitPermits = permits,
             RateLimitWindow = window,
         };
+
+        int? ReadLimit(string name, int usual)
+        {
+            var configured = section[$"Limits:{name}"]?.Trim();
+            return string.IsNullOrEmpty(configured) ? (limited ? usual : null)
+                : configured == Unlimited ? null
+                : int.TryParse(configured, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0 ? number
+                : throw Refused($"Accounts:Limits:{name} must be a whole number of 1 or more, or the word {Unlimited}.");
+        }
     }
 
     private static PartyPlan ReadDefaultPlan(string? configured) =>

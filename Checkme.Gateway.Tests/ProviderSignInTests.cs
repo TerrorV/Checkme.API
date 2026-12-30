@@ -474,6 +474,22 @@ public sealed class ProviderSignInTests : IAsyncLifetime
         Assert.False(File.Exists(host.DatabasePath));
     }
 
+    [Fact]
+    public async Task Too_many_sign_ins_from_one_address_lead_back_to_the_app_and_make_no_account()
+    {
+        using var host = Host(("Accounts:Limits:NewAccountsPerHour", "1"));
+        using var first = await new TestBrowser(host).SignIn("google");
+        Assert.Equal("/", Location(first));
+        _provider.Subject = "subject-2";
+        var browser = new TestBrowser(host);
+
+        using var refused = await browser.SignIn("google", "/?a=b#/s/42");
+
+        Assert.Equal("/?a=b&signin=failed#/s/42", Location(refused));
+        Assert.DoesNotContain("gateway-session", browser.Cookies.Keys);
+        Assert.Equal(1, await host.WithDatabase(db => db.Accounts.CountAsync()));
+    }
+
     // ---- Rule 6: the log
 
     [Fact]

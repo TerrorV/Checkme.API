@@ -117,6 +117,26 @@ namespace Checkme.Accounts.Migrations
                     b.ToTable("documents", (string)null);
                 });
 
+            modelBuilder.Entity("Checkme.Accounts.FreePhotosRow", b =>
+                {
+                    b.Property<string>("Person")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("person");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("month");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("party_id");
+
+                    b.HasKey("Person", "Month");
+
+                    b.ToTable("free_photos", (string)null);
+                });
+
             modelBuilder.Entity("Checkme.Accounts.InvitationRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -190,6 +210,29 @@ namespace Checkme.Accounts.Migrations
                     b.HasIndex("AccountId");
 
                     b.ToTable("members", (string)null);
+                });
+
+            modelBuilder.Entity("Checkme.Accounts.NewPartyRow", b =>
+                {
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("party_id");
+
+                    b.Property<long>("MadeAt")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("made_at");
+
+                    b.Property<string>("Person")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("person");
+
+                    b.HasKey("PartyId");
+
+                    b.HasIndex("Person", "MadeAt");
+
+                    b.ToTable("new_parties", (string)null);
                 });
 
             modelBuilder.Entity("Checkme.Accounts.PartyRow", b =>

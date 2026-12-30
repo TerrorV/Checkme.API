@@ -128,7 +128,7 @@ cmd_start(){
     done
     extra+=("${offer}Modes__Shelf__Engine=$RECOGNITION_INCLUDED_ENGINE" "${offer}Modes__Shelf__Model=$RECOGNITION_SHELF_MODEL")
     extra+=("${offer}Enabled=true" "${offer}DefaultPlan=$CHECKME_DEFAULT_PLAN" "${offer}Plans__free=$RECOGNITION_FREE_PHOTOS"
-      "${offer}Plans__paid=$RECOGNITION_PAID_PHOTOS" "${offer}Plans__unlimited=unlimited" "${offer}Total__Photos=$RECOGNITION_TOTAL_PHOTOS"
+      "${offer}Plans__paid=$RECOGNITION_PAID_PHOTOS" "${offer}Plans__unlimited=unlimited" "${offer}Plans__none=0" "${offer}Total__Photos=$RECOGNITION_TOTAL_PHOTOS"
       "${offer}Total__Cost=$RECOGNITION_TOTAL_COST" "Recognition__Engines__${RECOGNITION_INCLUDED_ENGINE}__ApiKey=$(<"$included_key")")
   fi
   with_env ASPNETCORE_ENVIRONMENT=Production ConnectionStrings__Recognition="Data Source=$recognition_data/recognition.db;Foreign Keys=True" \

@@ -119,6 +119,35 @@ public sealed class DeletedPartyRow
     public bool InventoryDeleted { get; set; }
 }
 
+/// <summary>
+/// Table <c>free_photos</c>: the party that has a person's free photos of a month (<see cref="FreePhotoStore"/>). Not tied to
+/// the account or the party, because it has to outlive both; rows of earlier months are deleted.
+/// </summary>
+public sealed class FreePhotosRow
+{
+    /// <summary>A hash of provider and subject, see <see cref="PersonKey"/>.</summary>
+    public string Person { get; set; } = "";
+
+    /// <summary>Months since the year 0.</summary>
+    public int Month { get; set; }
+
+    public Guid PartyId { get; set; }
+}
+
+/// <summary>
+/// Table <c>new_parties</c>: who made a party in the last 24 hours, for <see cref="AccountLimits.NewPartiesPerDay"/>. Outlives the
+/// party and the account like <see cref="FreePhotosRow"/>; older rows are deleted.
+/// </summary>
+public sealed class NewPartyRow
+{
+    public Guid PartyId { get; set; }
+
+    /// <summary>A hash of provider and subject, see <see cref="PersonKey"/>.</summary>
+    public string Person { get; set; } = "";
+
+    public DateTimeOffset MadeAt { get; set; }
+}
+
 /// <summary>EF Core context for the accounts database, a SQLite file of its own (accounts-v1.md rule 6).</summary>
 public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : DbContext(options)
 {
@@ -135,6 +164,10 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
     public DbSet<DocumentRow> Documents => Set<DocumentRow>();
 
     public DbSet<DeletedPartyRow> DeletedParties => Set<DeletedPartyRow>();
+
+    public DbSet<FreePhotosRow> FreePhotos => Set<FreePhotosRow>();
+
+    public DbSet<NewPartyRow> NewParties => Set<NewPartyRow>();
 
     /// <summary>Null when there is no such party or the account does not belong to it.</summary>
     internal async Task<PartyRole?> RoleAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken) =>
@@ -249,6 +282,25 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             e.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(r => r.DeletedAt).HasColumnName("deleted_at");
             e.Property(r => r.InventoryDeleted).HasColumnName("inventory_deleted");
+        });
+
+        modelBuilder.Entity<FreePhotosRow>(e =>
+        {
+            e.ToTable("free_photos");
+            e.HasKey(r => new { r.Person, r.Month });
+            e.Property(r => r.Person).HasColumnName("person").HasMaxLength(64);
+            e.Property(r => r.Month).HasColumnName("month");
+            e.Property(r => r.PartyId).HasColumnName("party_id");
+        });
+
+        modelBuilder.Entity<NewPartyRow>(e =>
+        {
+            e.ToTable("new_parties");
+            e.HasKey(r => r.PartyId);
+            e.Property(r => r.PartyId).HasColumnName("party_id").ValueGeneratedNever();
+            e.Property(r => r.Person).HasColumnName("person").HasMaxLength(64);
+            e.Property(r => r.MadeAt).HasColumnName("made_at");
+            e.HasIndex(r => new { r.Person, r.MadeAt });
         });
     }
 

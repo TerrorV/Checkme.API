@@ -102,8 +102,23 @@ internal static class InventoryGate
         headers[PartyHeader] = partyId.ToString();
         headers[MemberHeader] = session.AccountId.ToString();
         headers[RoleHeader] = RoleNames.Of(membership.Role);
-        headers[PlanHeader] = PlanNames.Of(membership.Plan);
+        headers[PlanHeader] = await PlanToSendAsync(context, partyId, membership.Plan);
         return null;
+    }
+
+    /// <summary>Free photos are counted per owner, which no service behind the gateway can do ("Limits").</summary>
+    private static async Task<string> PlanToSendAsync(HttpContext context, Guid partyId, PartyPlan plan)
+    {
+        if (plan != PartyPlan.Free)
+        {
+            return PlanNames.Of(plan);
+        }
+
+        // A photo comes with a changing call.
+        var settle = !DocumentGate.IsRead(context.Request.Method);
+        return await context.RequestServices.GetRequiredService<FreePhotoStore>().HasPhotosAsync(partyId, settle, context.RequestAborted)
+            ? PlanNames.Of(plan)
+            : PlanNames.NoFreePhotos;
     }
 
     /// <summary>

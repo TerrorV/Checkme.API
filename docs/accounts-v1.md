@@ -1,6 +1,6 @@
 # Accounts, households and shared documents - contract
 
-Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-094: the inventory per party, and deleting a party and an account; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)); by CM-115: plans; by CM-134: kinds of parties, staff and the second app. Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
+Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-094: the inventory per party, and deleting a party and an account; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)); by CM-115: plans; by CM-134: kinds of parties, staff and the second app; by CM-139: limits, the free photos of an owner, and the headers. Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). The codes of the limits are under "Limits". Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
 
 Accounts live in the gateway: it signs people in, keeps the session, knows who belongs where, and forwards calls to the services behind it. The services never see a session and the browser never sees a service key.
 
@@ -33,24 +33,24 @@ Base path `/accounts/v1`. All but the first five need a session: `401` (`signed_
 | Call | Who | Result |
 | --- | --- | --- |
 | `GET /providers` | anyone | `200 [{ name, displayName }]`, those that are configured |
-| `GET /signin/{provider}?returnUrl=` | anyone | Redirect to the provider and back. `returnUrl` is a path on this origin, anything else (also with a backslash or a control character) is replaced by `/`. It is part of an address and so ends up in logs: never put an invitation token in it. An unknown provider: `404`. Back at `returnUrl` the person is signed in, or the address has one more query parameter (before the `#`): `signin=cancelled` when the person or the provider said no, `signin=failed` for everything else, such as a provider that cannot be reached. The app shows a text for it and removes it from the address. A session the browser had goes on in both cases. |
+| `GET /signin/{provider}?returnUrl=` | anyone | Redirect to the provider and back. `returnUrl` is a path on this origin, anything else (also with a backslash or a control character) is replaced by `/`. It is part of an address and so ends up in logs: never put an invitation token in it. An unknown provider: `404`. Back at `returnUrl` the person is signed in, or the address has one more query parameter (before the `#`): `signin=cancelled` when the person or the provider said no, `signin=failed` for everything else, such as a provider that cannot be reached or a limit on sign-ins ("Limits"). The app shows a text for it and removes it from the address. A session the browser had goes on in both cases. |
 | `GET /signin/{provider}/callback` | the provider | Where a real provider sends the browser back to; this address is registered there. Redirects to `returnUrl` as above; without a valid `state` begun in the same browser within 15 minutes: to `/?signin=failed`. |
 | `POST /signin/test` form `name`, `returnUrl` | anyone | Only with test sign-in: `GET /signin/test` is a page with this form, because a name in an address would end up in logs. `303` to `returnUrl`; the same name is the same account. |
 | `POST /signout` body `{ everywhere?: bool }` | anyone | `204`; `everywhere` ends every session of the account |
 | `GET /me`, `PATCH /me { displayName }` | account | `200 Me` |
-| `DELETE /me` | account | `204`. Deletes the account and its memberships. `409` (`last_owner`) while it is the only owner of a party with other members; parties of which it is the only member are deleted with it. Every session of the account ends and the invitations it made are withdrawn. Signing in again makes a new account. |
-| `POST /parties { id?, name, kind? }` | account | `201 Party`, caller is owner; `household` when there is no `kind`. The same `id` again by an owner of that party: `200` with the party as it is now, its name and kind unchanged. An `id` in use by a party the caller does not own, or of a deleted party: `409` (`party_exists`). |
+| `DELETE /me` | account | `204`. Deletes the account and its memberships. `409` (`last_owner`) while it is the only owner of a party with other members; parties of which it is the only member are deleted with it. Every session of the account ends and the invitations it made are withdrawn. Signing in again makes a new account. Two things are remembered for a while, without a name and without the account: see "What is remembered of a person". |
+| `POST /parties { id?, name, kind? }` | account | `201 Party`, caller is owner; `household` when there is no `kind`. The same `id` again by an owner of that party: `200` with the party as it is now, its name and kind unchanged. An `id` in use by a party the caller does not own, or of a deleted party: `409` (`party_exists`). `409` (`too_many_parties`) and `429` (`too_many_new_parties`): "Limits". |
 | `GET /parties/{p}` | anyone in it | `200 Party` |
 | `PATCH /parties/{p} { name?, kind? }` | owner | `200 Party`; what is absent stays, `400` when both are. `409` (`has_staff`) when a business with staff is to become a household; then the name stays too. A business that becomes a household has its open invitations for staff withdrawn. |
 | `DELETE /parties/{p}` | owner | `204`. For good: ends every document (we keep its ID, not its name), withdraws the invitations and deletes the party's inventory. Nobody can open the inventory from then on; its file goes as soon as calls that were under way have ended and InventoryService can be reached. |
-| `PATCH /parties/{p}/members/{a} { role }` | owner | `200 Party`; `409` (`last_owner`) when the party would be left without an owner; `409` (`not_a_business`) for `staff` in a household. When someone becomes staff, the open invitations with the role `member` are withdrawn, because they may know the token of one: they could leave and come back as a member. |
+| `PATCH /parties/{p}/members/{a} { role }` | owner | `200 Party`; `409` (`last_owner`) when the party would be left without an owner; `409` (`not_a_business`) for `staff` in a household; `409` (`too_many_parties`) when someone is to become an owner who owns as many as one may. When someone becomes staff, the open invitations with the role `member` are withdrawn, because they may know the token of one: they could leave and come back as a member. |
 | `DELETE /parties/{p}/members/{a}` | owner, or anyone in it for themselves | `204`; `409` (`last_owner`), also when the owner is the only member. When an owner removes someone else, all open invitations of the party are withdrawn, because the one removed may know a token. |
 | `POST /parties/{p}/invitations`, body `{ role? }` or none | owner | `201 Invitation` plus `token`: 7 days, 20 uses. The role is `member` (also without a body) or `staff`; nobody is invited as an owner (`400`). `409` (`not_a_business`) for `staff` in a household. |
 | `GET /parties/{p}/invitations`, `DELETE .../{id}` | owner | `200 Invitation[]`, open ones only; `204`, withdraws one, `404` when it is not open |
 | `POST /invitations/look { token }` | account | `200 { partyName, partyKind, role, invitedBy }`, `role` being what the caller would become; `404` (`invitation_invalid`) when unknown, used up, expired or withdrawn, without saying which |
 | `POST /invitations/accept { token }` | account | `200 Party`, the caller has the invitation's role; already in the party, with whatever role: `200`, the role stays, no use counted, also when the invitation is used up by now (a repeated request); else `404` (`invitation_invalid`) as above |
 | `GET /parties/{p}/documents` | member | `200 Document[]`, the oldest first, ended ones included |
-| `PUT /parties/{p}/documents/{id} { kind, name, access, feedsInventory }` | member | `201 Document`, or `200 Document` when the party has it already; repeatable. `409` (`other_party`) when another party has the document, ended or not. `feedsInventory` is for lists only: required there, absent or `false` for a store. The `kind` never changes (`400`). An ended document stays ended and unchanged: `200` with `ended: true`. |
+| `PUT /parties/{p}/documents/{id} { kind, name, access, feedsInventory }` | member | `201 Document`, or `200 Document` when the party has it already; repeatable. `409` (`other_party`) when another party has the document, ended or not. `feedsInventory` is for lists only: required there, absent or `false` for a store. The `kind` never changes (`400`). An ended document stays ended and unchanged: `200` with `ended: true`. `409` (`too_many_documents`): "Limits". |
 | `DELETE /parties/{p}/documents/{id}` | member | `204`; `ended`: nobody can open it any more, also not by link. Repeatable; `404` when the party has no such document. |
 
 Tokens travel in a body, never in a path or a query, so they are in no log. The app's link is `<origin>/#/join/{token}`, that of the second app `<origin>/business/#/join/{token}`. Either app can use a token of the other.
@@ -73,7 +73,7 @@ The client may hold a second app, the portal for businesses, in the folder `busi
 | `/api/v2/lists/{id}/**`, `/api/v2/stores/{id}/**` | `access: members`: a session of an owner or a member, not staff, else `401` (`signed_out`) or `404`. `access: link`: anyone who has the ID, as today; no account needed. Ended, or registered as the other kind: `404`. Not registered (made before accounts): anyone who has the ID, as today. |
 | `POST /api/v2/lists`, `POST /api/v2/stores` | A session, and an `id` already registered to a party of which the caller is an owner or a member, as this kind and not ended; else `401` or `403` (`not_registered`). Only `id` and `name` of the body are forwarded; `400` and `413` as above. |
 | Any other path under `/api/v2` | `404`; so is a path in an unusual form (doubled or encoded slashes). |
-| `/parties/{p}/inventory/**` | Anyone in the party, else `401` (`signed_out`) or `404`; staff only with `Accounts:StaffInventory=true`, else `403` (`owner_or_member_only`). The prefix is removed; the gateway adds the service key, `X-Party-Id`, `X-Party-Plan` (`free`, `paid` or `unlimited`), `X-Member-Id` (the account) and `X-Member-Role` (`owner`, `member` or `staff`). What follows the prefix begins with `/api/`, and each part has only letters, digits, `-`, `_` and `.`; anything else is a `404`. |
+| `/parties/{p}/inventory/**` | Anyone in the party, else `401` (`signed_out`) or `404`; staff only with `Accounts:StaffInventory=true`, else `403` (`owner_or_member_only`). The prefix is removed; the gateway adds the service key, `X-Party-Id`, `X-Party-Plan` (`free`, `paid`, `unlimited`, or `none`: "The free photos of an owner"), `X-Member-Id` (the account) and `X-Member-Role` (`owner`, `member` or `staff`). What follows the prefix begins with `/api/`, and each part has only letters, digits, `-`, `_` and `.`; anything else is a `404`. |
 | `/inventory/**` | `404` with accounts on, whatever else is configured for InventoryService in `ReverseProxy`. |
 
 - The gateway removes `X-Api-Key`, `X-Party-Id`, `X-Party-Plan`, `X-Member-Id` and `X-Member-Role` from every incoming request before it adds its own, and never forwards the session cookie.
@@ -88,13 +88,56 @@ The client may hold a second app, the portal for businesses, in the folder `busi
 - The operator lists the parties and changes the plan of one with a command on the machine, `Checkme.Gateway plans` ([local-stack.md](local-stack.md), "Plans"). A change counts from the next call on.
 - The gateway only says which plan it is. What a plan allows is decided by the services behind it. There are no prices and no payments.
 
+## The free photos of an owner
+
+The free photos are for a person, not for a household: otherwise whoever makes ten households would have ten times as many.
+
+- Every owner has their free photos in **one** party with the plan `free` in a calendar month (UTC): of the free ones they own, the one they came into first.
+- The choice is settled by the first changing call to the inventory of one of their free parties in that month and then stays until the month is over, also when that party is deleted, gets another plan or another owner. Reading settles nothing.
+- For a free party that is the choice of at least one of its present owners the gateway sends `X-Party-Plan: free`; for every other free party `X-Party-Plan: none`. Two people who own two households together have free photos in both, each their own.
+- `none` is not a plan of a party: `Party.plan` stays `free`, and the operator cannot choose it. Parties with `paid` or `unlimited` are not touched by any of this and use up nobody's choice.
+- The services know nothing of accounts or owners. RecognitionService only needs a plan `none` without photos, `Recognition:Included:Plans:none=0`; `scripts/stack.sh` and the phone's script set it. **Without that line it takes `none` for a word it does not know and gives its default plan.** A party on `none` can still use a key of its own.
+
+## Limits
+
+Under `Accounts:Limits`. Each is a whole number of 1 or more, or the word `unlimited`; anything else stops the start.
+
+| Setting | Default at a public address | What is counted | Beyond it |
+| --- | --- | --- | --- |
+| `PartiesPerOwner` | 10 | parties one account owns | `409` (`too_many_parties`), for making one and for being made an owner |
+| `NewPartiesPerDay` | 5 | parties one person made in the last 24 hours, deleted ones too | `429` (`too_many_new_parties`) with `Retry-After` |
+| `DocumentsPerParty` | 1000 | lists and stores of a party, ended ones too, because their contents are still stored | `409` (`too_many_documents`) for a new one |
+| `SignInsPerHour` | 100 | sign-ins from one address | `429` (`rate_limited`) with `Retry-After` at the test provider; back to the app with `signin=failed` at a real one |
+| `NewAccountsPerHour` | 20 | sign-ins from one address that would make an account | the same; whoever has an account still gets in |
+
+- The defaults hold only when `Accounts:PublicOrigin` is a public address (rule 4) and `Accounts:DefaultPlan` is not `unlimited`. Everywhere else there is no limit but one that is configured. A configured one always counts.
+- What exists stays when a limit is lowered. A repeated request for something that exists is answered as before.
+- The two limits per hour are kept in memory: no address is stored or logged, and a restart begins anew. The hour begins with the first sign-in from that address.
+- An address is an IPv4 address or, for IPv6, the first 64 bits, because one connection has all addresses that begin with them. A phone network or an office can be one IPv4 address for many people; that is why these two are generous.
+
+**What is remembered of a person.** For the free photos and the parties of a day to survive the deletion of an account, the gateway keeps a SHA-256 hash of provider and subject: with the ID of the party that has the free photos until the month is over, and with the IDs and times of parties made for 24 hours. Rows past their time are deleted at the next sign-in of anybody. A hash can be recomputed by whoever knows the subject, so this is still personal data, and a privacy notice must mention it.
+
+## Headers
+
+Every answer of the gateway, also of the forwarded services and with accounts off, has these, unless the answer brings its own:
+
+| Header | Value |
+| --- | --- |
+| `Content-Security-Policy` | Only what this origin serves: scripts (and WebAssembly, for reading barcodes), styles (also inline, for the component library), fonts, pictures and media (also `blob:`; pictures `data:`), calls, the service worker and the manifest. No frames in either direction, no plugins, no `<base>`, forms only to this origin. With accounts off, calls to other addresses are allowed, because the address of an InventoryService is typed into the app there. |
+| `Referrer-Policy` | `same-origin`. Not `no-referrer`: with it browsers send `Origin: null` with a form, and rule 2 would refuse the test sign-in. |
+| `Permissions-Policy` | the camera for this origin; no microphone, location, payment or USB |
+| `X-Content-Type-Options` | `nosniff` |
+| `Strict-Transport-Security` | one year, when the call or `Accounts:PublicOrigin` is https and the host is not this machine itself. Without `includeSubDomains`: other names of the domain are not ours to decide about. |
+
+The policy covers both apps. A client that needs anything from another origin (a font, a script, a map) needs a change here first.
+
 ## Rules
 
 1. Session: a cookie, `HttpOnly`, `SameSite=Lax`, `Secure`, `__Host-` prefix, 30 days sliding, checked against the database on every request, so removing a member, another role or `everywhere` works at once. A session in use is extended at most once an hour. Signing in again ends the session this browser had.
 2. Every changing call to this origin that uses the session needs an `Origin` header equal to the configured `Accounts:PublicOrigin`; else `403` (`bad_origin`). Under `/accounts/v1` this holds for every changing call, with or without a session, so that no other site can sign a visitor in as someone else.
 3. `Accounts:PublicOrigin` must be `https`, except with `Accounts:AllowInsecureHttp=true` (test hosts; the cookie is then without `Secure` and prefix, and a warning is logged at each start).
-4. Test sign-in (`Accounts:TestSignIn=true`) offers a provider `test` that takes any name. The gateway refuses to start when it is on together with a real provider or without `AllowInsecureHttp`.
-5. Rate limits per address on sign-in and invitation calls, counted together (`429`).
+4. Test sign-in (`Accounts:TestSignIn=true`) offers a provider `test` that takes any name. The gateway refuses to start when it is on together with a real provider or without `AllowInsecureHttp`. It also refuses to start with `TestSignIn` or `AllowInsecureHttp` when `PublicOrigin` is a **public address**: any that is not this machine (`localhost`, 127.0.0.0/8, `::1`), not in a private network (10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16, `fc00::/7`, `fe80::/10`), and not a name that is used inside one only (without a dot, or ending in `.localhost`, `.local`, `.internal`, `.home.arpa` or `.test`). The name is judged as written; nothing is looked up.
+5. Rate limits per address on sign-in and invitation calls, counted together (`429`); an address is what "Limits" says. Behind a proxy, `X-Forwarded-For` and `X-Forwarded-Proto` are believed only when the connection comes from an address in `Gateway:TrustedProxies`; from anyone else they are ignored. A gateway behind a proxy without that setting takes everybody for one address.
 6. Accounts, sessions, parties and documents are in a SQLite file of their own. Session and invitation tokens are stored as hashes. Logs hold IDs, never names, tokens or cookies; the gateway's own entries leave out the IDs of documents, because for one shared by link the ID is the secret. The address of a callback holds the provider's one-time code and our `state`; both are worthless without the client secret and the cookies of that browser. A failed sign-in is logged with an error code, never with the provider's text.
 
 ## What InventoryService gets

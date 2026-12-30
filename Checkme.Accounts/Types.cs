@@ -70,6 +70,12 @@ public static class PlanNames
 {
     public const string All = "free, paid or unlimited";
 
+    /// <summary>
+    /// Only for the services behind the gateway: a party on the plan <c>free</c> whose owners have their free photos in
+    /// another one (<see cref="FreePhotoStore"/>). No party is ever given it.
+    /// </summary>
+    public const string NoFreePhotos = "none";
+
     /// <summary>Null for anything but the three words; the enum's own parser would also take numbers.</summary>
     public static PartyPlan? Parse(string? name) => name switch
     {

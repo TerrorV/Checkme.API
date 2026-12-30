@@ -8,10 +8,12 @@ public static class ServiceCollectionExtensions
 {
     /// <summary>Registers the accounts database and the stores on top of it.</summary>
     /// <param name="defaultPlan">The plan of parties for which the operator has not chosen one.</param>
+    /// <param name="limits">None when left out.</param>
     public static IServiceCollection AddAccountsSqlite(
-        this IServiceCollection services, string connectionString, PartyPlan defaultPlan)
+        this IServiceCollection services, string connectionString, PartyPlan defaultPlan, AccountLimits? limits = null)
     {
         services.AddSingleton(new DefaultPlan(defaultPlan));
+        services.AddSingleton(limits ?? new AccountLimits());
         services.AddDbContext<AccountsDbContext>(options => options.UseSqlite(connectionString));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<SessionStore>();
@@ -20,6 +22,7 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<DocumentStore>();
         services.TryAddScoped<InventoryStore>();
         services.TryAddScoped<PlanStore>();
+        services.TryAddScoped<FreePhotoStore>();
         return services;
     }
 

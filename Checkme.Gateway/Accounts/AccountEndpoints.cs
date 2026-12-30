@@ -168,17 +168,39 @@ internal static partial class AccountEndpoints
             return AccountProblems.Invalid("name", InvalidName);
         }
 
-        await BeginSession(context, TestProvider, issuer: TestProvider, subject: name, firstDisplayName: name);
+        if (await BeginSession(context, TestProvider, issuer: TestProvider, subject: name, firstDisplayName: name) is { } wait)
+        {
+            AccountProblems.SetRetryAfter(context, wait);
+            return AccountProblems.RateLimited();
+        }
+
         context.Response.Headers.Location = ReturnUrl.Local(form["returnUrl"]);
         return Results.StatusCode(StatusCodes.Status303SeeOther);
     }
 
-    /// <summary>Signs this browser in as the person whom <paramref name="issuer"/> knows as <paramref name="subject"/>.</summary>
-    internal static async Task BeginSession(
+    /// <summary>
+    /// Signs this browser in as the person whom <paramref name="issuer"/> knows as <paramref name="subject"/>. Not null: it
+    /// was refused, because too many came from this address within an hour, and this is how long to wait.
+    /// </summary>
+    internal static async Task<TimeSpan?> BeginSession(
         HttpContext context, string provider, string issuer, string subject, string firstDisplayName)
     {
         var services = context.RequestServices;
         var sessions = services.GetRequiredService<SessionStore>();
+        var limits = services.GetRequiredService<SignInLimits>();
+        var address = ClientAddress.Of(context);
+        var wait = limits.SignIn(address);
+        if (wait is null && !await sessions.HasAccountAsync(issuer, subject, context.RequestAborted))
+        {
+            wait = limits.NewAccount(address);
+        }
+
+        if (wait is not null)
+        {
+            LogTooManySignIns(Logger(services.GetRequiredService<ILoggerFactory>()), provider);
+            return wait;
+        }
+
         var session = await sessions.BeginAsync(issuer, subject, firstDisplayName, context.RequestAborted);
         if (context.Features.Get<Session>() is { } previous)
         {
@@ -188,6 +210,7 @@ internal static partial class AccountEndpoints
 
         services.GetRequiredService<SessionCookie>().Write(context.Response, session.Token);
         LogSignedIn(Logger(services.GetRequiredService<ILoggerFactory>()), session.AccountId, provider);
+        return null;
     }
 
     private static async Task<IResult> SignOut(
@@ -278,10 +301,16 @@ internal static partial class AccountEndpoints
         }
 
         var partyId = body.Id ?? Guid.NewGuid();
-        var status = await parties.CreateAsync(Caller(context), partyId, name, kind ?? PartyKind.Household, cancellationToken);
-        if (status == CreatePartyStatus.IdTaken)
+        var (status, retryAfter) = await parties.CreateAsync(Caller(context), partyId, name, kind ?? PartyKind.Household, cancellationToken);
+        switch (status)
         {
-            return AccountProblems.PartyExists();
+            case CreatePartyStatus.IdTaken:
+                return AccountProblems.PartyExists();
+            case CreatePartyStatus.TooMany:
+                return AccountProblems.TooManyParties("You own as many households and businesses as one person can.");
+            case CreatePartyStatus.TooManyToday:
+                AccountProblems.SetRetryAfter(context, retryAfter);
+                return AccountProblems.TooManyNewParties();
         }
 
         var party = await parties.GetAsync(Caller(context), partyId, cancellationToken);
@@ -500,6 +529,7 @@ internal static partial class AccountEndpoints
         MemberChange.OwnerOnly => AccountProblems.OwnerOnly(),
         MemberChange.NotABusiness => AccountProblems.NotABusiness(),
         MemberChange.LastOwner => AccountProblems.LastOwner(),
+        MemberChange.TooManyParties => AccountProblems.TooManyParties("This person owns as many households and businesses as one person can."),
         _ => AccountProblems.NotFound(),
     };
 
@@ -566,6 +596,10 @@ internal static partial class AccountEndpoints
 
     [LoggerMessage(EventId = 21, Level = LogLevel.Information, Message = "Account {AccountId} made party {PartyId} a {Kind}")]
     private static partial void LogKindSet(ILogger logger, Guid accountId, Guid partyId, PartyKind kind);
+
+    // Without the address, which is not kept.
+    [LoggerMessage(EventId = 22, Level = LogLevel.Warning, Message = "A sign-in with {Provider} was refused: too many from its address within an hour")]
+    private static partial void LogTooManySignIns(ILogger logger, string provider);
 
     private sealed record ProviderDto(string Name, string DisplayName);
 

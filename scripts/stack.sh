@@ -340,6 +340,8 @@ export_included_key() { # the offer of RecognitionService's Recognition:Included
   export "${offer}Modes__Shelf__Engine=$RECOGNITION_INCLUDED_ENGINE" "${offer}Modes__Shelf__Model=$RECOGNITION_SHELF_MODEL"
   export "${offer}Enabled=true" "${offer}DefaultPlan=$CHECKME_DEFAULT_PLAN" "${offer}Plans__unlimited=unlimited"
   export "${offer}Plans__free=$RECOGNITION_FREE_PHOTOS" "${offer}Plans__paid=$RECOGNITION_PAID_PHOTOS"
+  # What the gateway says of a further free household of the same owner (accounts-v1.md, "Limits").
+  export "${offer}Plans__none=0"
   export "${offer}Total__Photos=$RECOGNITION_TOTAL_PHOTOS" "${offer}Total__Cost=$RECOGNITION_TOTAL_COST"
 }
 

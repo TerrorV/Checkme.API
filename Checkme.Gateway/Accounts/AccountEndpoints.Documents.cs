@@ -67,6 +67,8 @@ internal static partial class AccountEndpoints
                 return AccountProblems.OtherParty();
             case RegisterStatus.OtherKind:
                 return AccountProblems.Invalid("kind", "The kind of a document cannot be changed.");
+            case RegisterStatus.TooMany:
+                return AccountProblems.TooManyDocuments();
             default:
                 return AccountProblems.NotFound();
         }

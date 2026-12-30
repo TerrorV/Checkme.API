@@ -11,6 +11,12 @@ public enum CreatePartyStatus
 
     /// <summary>The id belongs to a party the caller does not own, or to one that was deleted.</summary>
     IdTaken,
+
+    /// <summary>The caller owns as many parties as <see cref="AccountLimits.PartiesPerOwner"/> allows.</summary>
+    TooMany,
+
+    /// <summary>The caller made as many parties within a day as <see cref="AccountLimits.NewPartiesPerDay"/> allows.</summary>
+    TooManyToday,
 }
 
 public enum PartyAccess
@@ -48,13 +54,16 @@ public enum MemberChange
 
     /// <summary>The party would be left without an owner.</summary>
     LastOwner,
+
+    /// <summary>The member owns as many parties as <see cref="AccountLimits.PartiesPerOwner"/> allows.</summary>
+    TooManyParties,
 }
 
 /// <summary>
 /// A person's own data and their parties. Every call takes the caller's account id and sees only the parties
 /// that account belongs to. Names must have passed <see cref="AccountNames.Normalize"/>.
 /// </summary>
-public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, TimeProvider clock)
+public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, AccountLimits limits, TimeProvider clock)
 {
     /// <summary>Null when the account is gone.</summary>
     public async Task<Me?> GetMeAsync(Guid accountId, CancellationToken cancellationToken)
@@ -83,9 +92,10 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
 
     /// <summary>
     /// Creates a party owned by the caller. A repeat with the same id changes nothing, not even the name or the
-    /// kind: it may be a late retry from before they were changed.
+    /// kind: it may be a late retry from before they were changed. With <see cref="CreatePartyStatus.TooManyToday"/> comes
+    /// how long to wait.
     /// </summary>
-    public async Task<CreatePartyStatus> CreateAsync(
+    public async Task<(CreatePartyStatus Status, TimeSpan RetryAfter)> CreateAsync(
         Guid accountId, Guid partyId, string name, PartyKind kind, CancellationToken cancellationToken)
     {
         // The transaction holds SQLite's write lock from its start: of two requests with one id at once the second one
@@ -93,22 +103,47 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         if (await db.Parties.AnyAsync(p => p.Id == partyId, cancellationToken))
         {
-            return await db.RoleAsync(accountId, partyId, cancellationToken) == PartyRole.Owner
+            return (await db.RoleAsync(accountId, partyId, cancellationToken) == PartyRole.Owner
                 ? CreatePartyStatus.AlreadyOwned
-                : CreatePartyStatus.IdTaken;
+                : CreatePartyStatus.IdTaken, default);
         }
 
         if (await db.DeletedParties.AnyAsync(p => p.Id == partyId, cancellationToken))
         {
-            return CreatePartyStatus.IdTaken;
+            return (CreatePartyStatus.IdTaken, default);
+        }
+
+        if (await OwnsTooManyAsync(accountId, cancellationToken))
+        {
+            return (CreatePartyStatus.TooMany, default);
         }
 
         var now = clock.GetUtcNow();
+        if (limits.NewPartiesPerDay is { } perDay)
+        {
+            var account = await db.Accounts.SingleAsync(a => a.Id == accountId, cancellationToken);
+            var person = PersonKey.Of(account.Provider, account.Subject);
+            var dayAgo = now - AccountLimits.Day;
+            // The one that has to be a day old before there is room for another.
+            var blocking = await db.NewParties
+                .Where(p => p.Person == person && p.MadeAt > dayAgo)
+                .OrderByDescending(p => p.MadeAt)
+                .Skip(perDay - 1)
+                .Select(p => (DateTimeOffset?)p.MadeAt)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (blocking is { } madeAt)
+            {
+                return (CreatePartyStatus.TooManyToday, madeAt - dayAgo);
+            }
+
+            db.NewParties.Add(new NewPartyRow { PartyId = partyId, Person = person, MadeAt = now });
+        }
+
         db.Parties.Add(new PartyRow { Id = partyId, Name = name, Kind = kind, CreatedAt = now });
         db.Members.Add(new MemberRow { PartyId = partyId, AccountId = accountId, Role = PartyRole.Owner, JoinedAt = now });
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return CreatePartyStatus.Created;
+        return (CreatePartyStatus.Created, default);
     }
 
     /// <summary>What the account is in the party; null when there is no such party or it does not belong to it.</summary>
@@ -206,6 +241,12 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
         if (current == PartyRole.Owner && role != PartyRole.Owner && await IsLastOwnerAsync(partyId, cancellationToken))
         {
             return MemberChange.LastOwner;
+        }
+
+        // Also here, or two accounts could hand parties to each other without end.
+        if (role == PartyRole.Owner && current != PartyRole.Owner && await OwnsTooManyAsync(memberId, cancellationToken))
+        {
+            return MemberChange.TooManyParties;
         }
 
         await db.Members.Where(m => m.PartyId == partyId && m.AccountId == memberId)
@@ -324,6 +365,11 @@ public sealed class PartyStore(AccountsDbContext db, DefaultPlan defaultPlan, Ti
 
     private Task WithdrawInvitationsAsync(Guid partyId, PartyRole role, CancellationToken cancellationToken) =>
         db.Invitations.Where(i => i.PartyId == partyId && i.Role == role).ExecuteDeleteAsync(cancellationToken);
+
+    /// <summary>Is there no room for another party of which the account is an owner?</summary>
+    private async Task<bool> OwnsTooManyAsync(Guid accountId, CancellationToken cancellationToken) =>
+        limits.PartiesPerOwner is { } most
+        && await db.Members.CountAsync(m => m.AccountId == accountId && m.Role == PartyRole.Owner, cancellationToken) >= most;
 
     /// <summary>For a party of which one owner is known: is there no other?</summary>
     private async Task<bool> IsLastOwnerAsync(Guid partyId, CancellationToken cancellationToken) =>

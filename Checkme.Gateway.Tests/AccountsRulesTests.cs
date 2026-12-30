@@ -146,9 +146,9 @@ public sealed class AccountsRulesTests
     [InlineData(null)]
     [InlineData("null")]
     [InlineData("http://evil.example")]
-    [InlineData("https://app.example")]
-    [InlineData("http://app.example:8080")]
-    [InlineData("http://app.example.evil.example")]
+    [InlineData("https://app.test")]
+    [InlineData("http://app.test:8080")]
+    [InlineData("http://app.test.evil.example")]
     public async Task Rule2_a_changing_call_from_elsewhere_is_refused_and_changes_nothing(string? origin)
     {
         using var host = new AccountsHost();

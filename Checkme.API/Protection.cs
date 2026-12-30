@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http.Features;
@@ -72,7 +74,7 @@ public static class Protection
                 context.Request.Path.StartsWithSegments("/health")
                     ? RateLimitPartition.GetNoLimiter("health")
                     : RateLimitPartition.GetFixedWindowLimiter(
-                        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                        ClientOf(context.Connection.RemoteIpAddress),
                         _ => new FixedWindowRateLimiterOptions
                         {
                             PermitLimit = permitLimit,
@@ -101,6 +103,18 @@ public static class Protection
     }
 
     /// <summary>
+    /// The IPv4 address, or the first half of the IPv6 one: a connection is given all addresses with the same first
+    /// half, so counting each by itself would count nothing.
+    /// </summary>
+    private static string ClientOf(IPAddress? address) => address switch
+    {
+        null => "unknown",
+        { IsIPv4MappedToIPv6: true } => address.MapToIPv4().ToString(),
+        { AddressFamily: AddressFamily.InterNetworkV6 } => Convert.ToHexString(address.GetAddressBytes().AsSpan(0, 8)) + "/64",
+        _ => address.ToString(),
+    };
+
+    /// <summary>
     /// CORS first, so rejections below stay readable by an allowed browser origin; then the body cap and the
     /// rate limiter.
     /// </summary>
@@ -119,12 +133,16 @@ public static class Protection
     private static Task CapRequestBody(HttpContext context, RequestDelegate next)
     {
         var cap = context.GetEndpoint()?.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize ?? MaxRequestBodyBytes;
-        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
+        var feature = context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } found ? found : null;
+        var isTooLarge = context.Request.ContentLength > cap;
+        if (feature is not null)
         {
-            feature.MaxRequestBodySize = cap;
+            // Nothing reads a body that is refused, but the server then reads on for a few seconds before it closes the
+            // connection. With a cap it would cut it at once, and a proxy that is still sending would answer 502.
+            feature.MaxRequestBodySize = isTooLarge ? null : cap;
         }
 
-        if (context.Request.ContentLength > cap)
+        if (isTooLarge)
         {
             return WriteProblem(context, StatusCodes.Status413PayloadTooLarge, TooLargeTitle, TooLargeDetail(cap));
         }

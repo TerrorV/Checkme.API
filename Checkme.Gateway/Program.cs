@@ -35,6 +35,10 @@ var app = builder.Build();
 
 var client = ClientFiles.Open(app.Configuration, app.Environment.ContentRootPath);
 
+// CM-139: first of all who is calling, then what every answer says.
+app.UseTrustedProxies();
+app.UseSecurityHeaders(accounts?.PublicOrigin);
+
 // Static files run before routing: the SPA fallback endpoint matches every path, and static files
 // are not served once an endpoint has been selected.
 app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = client.Provider });

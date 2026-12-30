@@ -205,6 +205,12 @@ CHECKME_DEFAULT_PLAN=paid
 That goes for new households and for those from before there were plans; after changing the line run
 `scripts/stack.sh restart`. A household that was given a plan keeps it, whatever the line says.
 
+Free photos are for a person, not a household: of the free households somebody owns, the one they came into first has the photos,
+and the others have none, although the list above and the app say `free` for them too. The choice stays for the month once something was
+changed in one of the inventories ([accounts-v1.md](accounts-v1.md), "The free photos of an owner"). To try photos in a second household of the same
+person, give it `paid` or `unlimited`. The limits on households, lists and sign-ins are off here, because the address is not public; a
+line such as `export Accounts__Limits__PartiesPerOwner=2` before `scripts/stack.sh start` switches one on.
+
 Without the script it is `Checkme.Gateway plans` with the environment variables the gateway itself runs with.
 
 ## Photo recognition
@@ -279,7 +285,7 @@ A household that had entered a key of its own before stays on that; its owner ca
 
 | Line in `config/stack.env` | Without it | Meaning |
 | --- | --- | --- |
-| `RECOGNITION_FREE_PHOTOS` | `10` | Photos a month for each household on the plan `free`, a number or `unlimited` |
+| `RECOGNITION_FREE_PHOTOS` | `10` | Photos a month for each owner, in one of their households on the plan `free` (see [Plans](#plans)), a number or `unlimited` |
 | `RECOGNITION_PAID_PHOTOS` | `100` | The same for `paid`. The plan `unlimited` has no limit of its own |
 | `RECOGNITION_TOTAL_PHOTOS` | `5000` | The most photos a month for all households together, those on `unlimited` too; a number or `unlimited` |
 | `RECOGNITION_TOTAL_COST` | `20` | The same for the estimated cost, in the currency of `config/recognition.json` (USD). A number needs a price there for both models |

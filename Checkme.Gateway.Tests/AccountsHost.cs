@@ -20,7 +20,7 @@ namespace Checkme.Gateway.Tests;
 /// </summary>
 public sealed class AccountsHost : IDisposable
 {
-    public const string Origin = "http://app.example";
+    public const string Origin = "http://app.test";
 
     /// <summary>Request header naming the address the gateway is to see (the in-memory server has none).</summary>
     public const string AddressHeader = "X-Test-Address";
