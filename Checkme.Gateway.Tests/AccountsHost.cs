@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Checkme.Gateway.Tests;
@@ -43,6 +44,9 @@ public sealed class AccountsHost : IDisposable
     }
 
     public string DatabasePath => Path.Combine(_folder.FullName, "accounts.db");
+
+    /// <summary>Where the gateway puts the files of exports.</summary>
+    public string ExportFolder => Path.Combine(_folder.FullName, "accounts-exports");
 
     public ManualClock Clock { get; } = new();
 
@@ -92,6 +96,9 @@ public sealed class AccountsHost : IDisposable
         _factory.StartServer();
         _onSocket = true;
     }
+
+    /// <summary>Stops the gateway; its database and files stay for another one made with <see cref="Create"/>.</summary>
+    public Task StopAsync() => Services.GetRequiredService<IHost>().StopAsync();
 
     /// <summary>A browser of its own: it keeps cookies, sends the app's origin and does not follow redirects.</summary>
     /// <param name="handleCookies">False when the test keeps the cookies itself.</param>

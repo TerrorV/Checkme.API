@@ -25,6 +25,12 @@ public sealed class FakeService : IAsyncDisposable
     /// <summary>The status of the answer; <c>204</c> until the test sets another one. May wait.</summary>
     public Func<Call, Task<int>> Answer { get; set; } = _ => Task.FromResult(StatusCodes.Status204NoContent);
 
+    /// <summary>What a <c>200</c> carries; null for nothing. Asked after <see cref="Answer"/>.</summary>
+    public Func<Call, Content?> Body { get; set; } = _ => null;
+
+    /// <summary>Seconds in <c>Retry-After</c> with every answer that is not a <c>2xx</c>.</summary>
+    public int? RetryAfter { get; set; }
+
     public static async Task<FakeService> StartAsync()
     {
         var service = new FakeService();
@@ -49,6 +55,17 @@ public sealed class FakeService : IAsyncDisposable
                 await reader.ReadToEndAsync());
             _calls.Enqueue(call);
             context.Response.StatusCode = await Answer(call);
+            if (context.Response.StatusCode >= 300 && RetryAfter is { } seconds)
+            {
+                context.Response.Headers.RetryAfter = $"{seconds}";
+            }
+
+            if (context.Response.StatusCode == StatusCodes.Status200OK && Body(call) is { } content)
+            {
+                context.Response.ContentType = content.Type;
+                context.Response.ContentLength = content.Bytes.Length;
+                await context.Response.Body.WriteAsync(content.Bytes);
+            }
         });
         await _app.StartAsync();
         _port = new Uri(_app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()).Port;
@@ -66,6 +83,11 @@ public sealed class FakeService : IAsyncDisposable
         {
             await StopAsync();
         }
+    }
+
+    public sealed record Content(string Type, byte[] Bytes)
+    {
+        public static Content Json(object value) => new("application/json", System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value));
     }
 
     public sealed record Call(string Method, string Target, IReadOnlyDictionary<string, string> Headers, string Body)

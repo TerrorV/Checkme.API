@@ -1,6 +1,6 @@
 # Accounts, households and shared documents - contract
 
-Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-094: the inventory per party, and deleting a party and an account; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)); by CM-115: plans; by CM-134: kinds of parties, staff and the second app; by CM-139: limits, the free photos of an owner, and the headers. Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). The codes of the limits are under "Limits". Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
+Status: specified 2026-12-26 (PLAN.md D21 to D23, owner approval in owner-questions Q-10); being built (CM-091..096, INV-093..095). Built by CM-091: `/providers`, sign-in with the test provider, `/signout`, `/me` without `DELETE`, creating, reading and renaming a party, rules 1 to 6; by CM-092: members, roles and invitations; by CM-093: documents, and the rules for lists and stores under "Forwarded calls"; by CM-094: the inventory per party, and deleting a party and an account; by CM-095: real providers (what to enter at each: [sign-in-providers.md](sign-in-providers.md)); by CM-115: plans; by CM-134: kinds of parties, staff and the second app; by CM-139: limits, the free photos of an owner, and the headers; by CM-140: taking one's data away. Change only through a backlog task. Errors, JSON and time formats are those of [api-v2.md](api-v2.md); every problem document here also has a stable `code`. Besides the codes named below: `400` (`invalid`, with an `errors` map), `404` (`not_found`), `413` (`too_large`, bodies over 16 KB), `429` (`rate_limited`, with `Retry-After`). The codes of the limits are under "Limits". Names are trimmed before their length is checked. Answers carry `Cache-Control: no-store`.
 
 Accounts live in the gateway: it signs people in, keeps the session, knows who belongs where, and forwards calls to the services behind it. The services never see a session and the browser never sees a service key.
 
@@ -24,6 +24,8 @@ role       "owner" | "member" | "staff"                          // "staff" only
 plan       "free" | "paid" | "unlimited"
 Invitation { id: guid, role: "member" | "staff", expiresAt: time, usesLeft: int }   // the token is shown once, when created
 Document   { id: guid, kind: "list" | "store", name: string(1..100), access: "members" | "link", feedsInventory: bool, ended: bool }
+Export     { id: guid, status: "running" | "ready" | "failed", startedAt: time, finishedAt?: time, expiresAt?: time, bytes?: long }   // bytes only when ready
+ExportSize { lists: int, stores: int, pictures: int, bytes: long }
 ```
 
 ## Endpoints
@@ -39,6 +41,7 @@ Base path `/accounts/v1`. All but the first five need a session: `401` (`signed_
 | `POST /signout` body `{ everywhere?: bool }` | anyone | `204`; `everywhere` ends every session of the account |
 | `GET /me`, `PATCH /me { displayName }` | account | `200 Me` |
 | `DELETE /me` | account | `204`. Deletes the account and its memberships. `409` (`last_owner`) while it is the only owner of a party with other members; parties of which it is the only member are deleted with it. Every session of the account ends and the invitations it made are withdrawn. Signing in again makes a new account. Two things are remembered for a while, without a name and without the account: see "What is remembered of a person". |
+| `GET /me/record` | account | `200`, a JSON file with everything the gateway keeps of this person. "Your data" |
 | `POST /parties { id?, name, kind? }` | account | `201 Party`, caller is owner; `household` when there is no `kind`. The same `id` again by an owner of that party: `200` with the party as it is now, its name and kind unchanged. An `id` in use by a party the caller does not own, or of a deleted party: `409` (`party_exists`). `409` (`too_many_parties`) and `429` (`too_many_new_parties`): "Limits". |
 | `GET /parties/{p}` | anyone in it | `200 Party` |
 | `PATCH /parties/{p} { name?, kind? }` | owner | `200 Party`; what is absent stays, `400` when both are. `409` (`has_staff`) when a business with staff is to become a household; then the name stays too. A business that becomes a household has its open invitations for staff withdrawn. |
@@ -52,6 +55,11 @@ Base path `/accounts/v1`. All but the first five need a session: `401` (`signed_
 | `GET /parties/{p}/documents` | member | `200 Document[]`, the oldest first, ended ones included |
 | `PUT /parties/{p}/documents/{id} { kind, name, access, feedsInventory }` | member | `201 Document`, or `200 Document` when the party has it already; repeatable. `409` (`other_party`) when another party has the document, ended or not. `feedsInventory` is for lists only: required there, absent or `false` for a store. The `kind` never changes (`400`). An ended document stays ended and unchanged: `200` with `ended: true`. `409` (`too_many_documents`): "Limits". |
 | `DELETE /parties/{p}/documents/{id}` | member | `204`; `ended`: nobody can open it any more, also not by link. Repeatable; `404` when the party has no such document. |
+| `GET /parties/{p}/export/size` | owner | `200 ExportSize`: about how large the file would be that `POST .../export` makes. `503` (`export_unavailable`), with `Retry-After`, when a service behind the gateway does not answer now. |
+| `POST /parties/{p}/export` | owner | `202 Export`: begins to put together everything the party has, in the background. While one is being made: `202` with that one, and nothing new begins. A finished or failed one is replaced and its file deleted at once. |
+| `GET /parties/{p}/export` | owner | `200 Export`, the party's one; `404` when there is none (any more) |
+| `GET /parties/{p}/export/file` | owner | `200`, the ZIP file as a download, also in parts (`Range`); `404` unless there is one that is `ready` |
+| `DELETE /parties/{p}/export` | owner | `204`: stops it, or deletes the file. Repeatable. |
 
 Tokens travel in a body, never in a path or a query, so they are in no log. The app's link is `<origin>/#/join/{token}`, that of the second app `<origin>/business/#/join/{token}`. Either app can use a token of the other.
 
@@ -116,6 +124,38 @@ Under `Accounts:Limits`. Each is a whole number of 1 or more, or the word `unlim
 - An address is an IPv4 address or, for IPv6, the first 64 bits, because one connection has all addresses that begin with them. A phone network or an office can be one IPv4 address for many people; that is why these two are generous.
 
 **What is remembered of a person.** For the free photos and the parties of a day to survive the deletion of an account, the gateway keeps a SHA-256 hash of provider and subject: with the ID of the party that has the free photos until the month is over, and with the IDs and times of parties made for 24 hours. Rows past their time are deleted at the next sign-in of anybody. A hash can be recomputed by whoever knows the subject, so this is still personal data, and a privacy notice must mention it.
+
+## Your data
+
+An owner takes away everything a party has, as one ZIP file, and everybody what is kept of themselves.
+
+**A party.** The app shows `export/size`, starts the export, asks for `export` now and then until it is `ready`, and offers the file.
+
+- Every owner may do each of these calls, whoever began. Members and staff get `403` (`owner_only`). Whoever is an owner no longer cannot get the file either.
+- **One at a time:** a party has one export at most, and the gateway makes one after the other, those of other parties too, the one that has waited longest first. One that waits is `running` as well. One that a restart of the gateway interrupted is begun again.
+- It is kept for 24 hours after it was finished (`expiresAt`). From that moment on it is a `404`; the file is deleted within a minute or so. A failed one is forgotten after the same time. When the party is deleted, its export goes with it, also one that is being made.
+- `failed` means that a service could not be reached several times in a row, or that the disk is nearly full. There is never a file with something missing for such a reason. Starting it again is all one can do.
+- The size is an estimate. All of a small party is looked at. Of a large one the first 50 lists and stores, 20 pictures, 20 items with their movements and prices and 20 receipts are, and the rest is taken to be like them; `pictures` is then an estimate too.
+- It is no picture of one moment: what is changed while it is being made may be in it or not.
+
+What is in the file:
+
+| Path | Content |
+| --- | --- |
+| `README.txt` | What this is, when it was made, what is not in it (English) |
+| `party.json` | Name, kind, plan, when it was made, and its members with name, role and since when |
+| `documents.json` | The lists and stores with their settings, and the file each is in |
+| `lists/001 Weekly.json`, `lists/001 Weekly/001 Milk.jpg` | Each list with its items, and their pictures; an item names its picture in `pictureFile` |
+| `lists.csv` | The items of all lists |
+| `stores/002 Corner shop.json`, `stores.csv` | Each store with sections, map and places; the places of all stores |
+| `inventory/*.json`, `inventory/*.csv` | With an inventory: `items`, `movements`, `prices`, `places`, `types`, `intake`, `recipes`, `batches`, `sales`, `receipts`, `consumption`, `reorders`; the JSON has every field, the CSV one row for each record or each of its lines |
+
+- CSV files are UTF-8 with a byte order mark, separated by commas; the first line has the names of the JSON fields. A text that begins with `=`, `+`, `-`, `@`, a tab or a line break has a `'` before it, because a spreadsheet would run it as a formula, and somebody else may have written it.
+- **Not in it:** the IDs of lists and stores, because the ID of one shared by link, or of one that was, is what opens it; invitations; session and service keys; keys, settings, usage and photos of photo recognition (photos are kept nowhere); what was in lists and stores that have ended: they are named, but nobody can open them any more.
+- The file lies in a folder that only the gateway's user can read, `Accounts:Exports:Folder`, by default beside the accounts database, and is in no backup of `scripts/stack.sh`. An export stops and fails when less than `Accounts:Exports:KeepFreeBytes` (1 GiB) would stay free on that disk.
+- Reading for an export counts towards nobody's rate limit at Checkme.API; reading for the size counts for the address that asks.
+
+**A person.** `GET /me/record` has the account (ID, provider, subject, display name, since when), its sessions (from when until when), the parties it is in with role and since when, the invitations it made that are still kept, and what is remembered of the person ("Limits"). The tokens of sessions and invitations are not in it, nor their hashes. What a person wrote in a party belongs to the party.
 
 ## Headers
 

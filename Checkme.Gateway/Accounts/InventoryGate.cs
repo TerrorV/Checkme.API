@@ -11,20 +11,17 @@ namespace Checkme.Gateway.Accounts;
 /// </summary>
 internal static class InventoryGate
 {
-    /// <summary>InventoryService's cluster in the <c>ReverseProxy</c> section.</summary>
-    public const string Cluster = "inventory";
-
     public const string KeyHeader = "X-Api-Key";
-    private const string PartyHeader = "X-Party-Id";
+    public const string PartyHeader = "X-Party-Id";
     private const string MemberHeader = "X-Member-Id";
-    private const string RoleHeader = "X-Member-Role";
+    public const string RoleHeader = "X-Member-Role";
     private const string PlanHeader = "X-Party-Plan";
 
     /// <summary>The only way to InventoryService with accounts on.</summary>
     public static readonly RouteConfig Route = new()
     {
         RouteId = "party-inventory",
-        ClusterId = Cluster,
+        ClusterId = ServiceAddress.Inventory,
         Match = new RouteMatch { Path = "/parties/{partyId}/inventory/{**rest}" },
     };
 
@@ -41,7 +38,7 @@ internal static class InventoryGate
 
         // By the route chosen and not by the path, so that no spelling and no other configured route gets past this.
         var route = context.GetEndpoint()?.Metadata.GetMetadata<RouteModel>()?.Config;
-        if (!Cluster.Equals(route?.ClusterId, StringComparison.OrdinalIgnoreCase))
+        if (!ServiceAddress.Inventory.Equals(route?.ClusterId, StringComparison.OrdinalIgnoreCase))
         {
             await next(context);
             return;

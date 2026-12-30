@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Checkme.Accounts;
+using Checkme.Gateway.Accounts.Exports;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace Checkme.Gateway.Accounts;
@@ -36,6 +37,7 @@ internal static partial class AccountEndpoints
         signedIn.MapGet("/me", GetMe);
         signedIn.MapPatch("/me", RenameMe);
         signedIn.MapDelete("/me", DeleteMe);
+        signedIn.MapGet("/me/record", GetMyRecord);
         signedIn.MapPost("/parties", CreateParty);
         signedIn.MapGet("/parties/{partyId:guid}", GetParty);
         signedIn.MapPatch("/parties/{partyId:guid}", ChangeParty);
@@ -45,6 +47,11 @@ internal static partial class AccountEndpoints
         signedIn.MapGet("/parties/{partyId:guid}/documents", ListDocuments);
         signedIn.MapPut("/parties/{partyId:guid}/documents/{documentId:guid}", RegisterDocument);
         signedIn.MapDelete("/parties/{partyId:guid}/documents/{documentId:guid}", EndDocument);
+        signedIn.MapGet("/parties/{partyId:guid}/export/size", GetExportSize);
+        signedIn.MapPost("/parties/{partyId:guid}/export", StartExport);
+        signedIn.MapGet("/parties/{partyId:guid}/export", GetExport);
+        signedIn.MapGet("/parties/{partyId:guid}/export/file", DownloadExport);
+        signedIn.MapDelete("/parties/{partyId:guid}/export", DeleteExport);
 
         var invitations = signedIn.MapGroup("").RequireRateLimiting(AccountsSetup.RateLimitPolicy);
         invitations.MapPost("/parties/{partyId:guid}/invitations", CreateInvitation);
@@ -259,7 +266,7 @@ internal static partial class AccountEndpoints
     }
 
     private static async Task<IResult> DeleteMe(
-        HttpContext context, PartyStore parties, InventorySync inventory, SessionCookie cookie, ILoggerFactory loggers, CancellationToken cancellationToken)
+        HttpContext context, PartyStore parties, InventorySync inventory, PartyExporter exporter, SessionCookie cookie, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         if (await parties.DeleteAccountAsync(Caller(context), cancellationToken) is not { } deletedParties)
         {
@@ -268,6 +275,7 @@ internal static partial class AccountEndpoints
 
         foreach (var partyId in deletedParties)
         {
+            exporter.Stop(partyId);
             inventory.Update(partyId);
             LogPartyDeleted(Logger(loggers), Caller(context), partyId);
         }
@@ -367,7 +375,7 @@ internal static partial class AccountEndpoints
     }
 
     private static async Task<IResult> DeleteParty(
-        Guid partyId, HttpContext context, PartyStore parties, InventorySync inventory, ILoggerFactory loggers, CancellationToken cancellationToken)
+        Guid partyId, HttpContext context, PartyStore parties, InventorySync inventory, PartyExporter exporter, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         var access = await parties.DeleteAsync(Caller(context), partyId, cancellationToken);
         if (access != PartyAccess.Allowed)
@@ -375,6 +383,7 @@ internal static partial class AccountEndpoints
             return Refused(access);
         }
 
+        exporter.Stop(partyId);
         inventory.Update(partyId);
         LogPartyDeleted(Logger(loggers), Caller(context), partyId);
         return Results.NoContent();

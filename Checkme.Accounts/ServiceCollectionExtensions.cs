@@ -23,6 +23,8 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<InventoryStore>();
         services.TryAddScoped<PlanStore>();
         services.TryAddScoped<FreePhotoStore>();
+        services.TryAddScoped<ExportStore>();
+        services.TryAddScoped<RecordStore>();
         return services;
     }
 

@@ -70,6 +70,7 @@ again.
 | `app.next/`, `app.prev/` | Build waiting for the next start; the build before the current one. |
 | `data/checkme.db`, `data/inventory.db` (+ `-wal`, `-shm`) | The databases (WAL mode). Folder mode 700. |
 | `data/accounts.db` (+ `-wal`, `-shm`) | With accounts on: accounts, sessions, households and which lists and stores are theirs. |
+| `data/accounts-exports/` | With accounts on: the files in which owners take their data away, for 24 hours each. In no backup; may be deleted while the gateway is stopped, the exports are then gone. |
 | `data/parties/<household ID>.db` | With accounts on: the inventory of each household. Folder mode 700, files 600. `given-inventory.json` there says which household got `inventory.db`. |
 | `data/checkme-pictures/` | The pictures of list items, one file each, made with the first one. The file names say nothing; `checkme.db` knows which is which. |
 | `data/recognition/recognition.db` | RecognitionService's settings and usage, and the engine keys, encrypted. Folder mode 700. |

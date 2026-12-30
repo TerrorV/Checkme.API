@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Checkme.Accounts;
+using Checkme.Gateway.Accounts.Exports;
 using Yarp.ReverseProxy.Transforms;
 
 namespace Checkme.Gateway.Accounts;
@@ -40,6 +41,9 @@ public static partial class AccountsSetup
         });
         services.AddSingleton<PartyCalls>();
         services.AddSingleton<InventorySync>();
+        services.AddSingleton<ExportFiles>();
+        services.AddSingleton<PartyExporter>();
+        services.AddHostedService(provider => provider.GetRequiredService<PartyExporter>());
         if (settings.InventoryApiKey is not null)
         {
             services.AddHostedService(provider => provider.GetRequiredService<InventorySync>());

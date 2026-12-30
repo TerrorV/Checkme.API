@@ -35,6 +35,7 @@ public sealed class BusinessTests : IDisposable
         ("GET /me", null, ["200", "200", "200", "200", "401 signed_out"]),
         ("PATCH /me", new { displayName = "Me" }, ["200", "200", "200", "200", "401 signed_out"]),
         ("DELETE /me", null, ["409 last_owner", "204", "204", "204", "401 signed_out"]),
+        ("GET /me/record", null, ["200", "200", "200", "200", "401 signed_out"]),
         ("POST /parties", new { name = "Mine", kind = "business" }, ["201", "201", "201", "201", "401 signed_out"]),
         ("GET /parties/{p}", null, ["200", "200", "200", "404 not_found", "401 signed_out"]),
         ("PATCH /parties/{p}", new { name = "Mine" }, ["200", "403 owner_only", "403 owner_only", "404 not_found", "401 signed_out"]),
@@ -54,9 +55,14 @@ public sealed class BusinessTests : IDisposable
         ("PUT /parties/{p}/documents/{new}", AnyStore, ["201", "201", "403 owner_or_member_only", "404 not_found", "401 signed_out"]),
         ("PUT /parties/{p}/documents/{d}", AnyStore, ["200", "200", "403 owner_or_member_only", "404 not_found", "401 signed_out"]),
         ("DELETE /parties/{p}/documents/{d}", null, ["204", "204", "403 owner_or_member_only", "404 not_found", "401 signed_out"]),
+        ("GET /parties/{p}/export/size", null, ["503 export_unavailable", "403 owner_only", "403 owner_only", "404 not_found", "401 signed_out"]), // no Checkme.API here
+        ("POST /parties/{p}/export", null, ["202", "403 owner_only", "403 owner_only", "404 not_found", "401 signed_out"]),
+        ("GET /parties/{p}/export", null, ["404 not_found", "403 owner_only", "403 owner_only", "404 not_found", "401 signed_out"]), // there is none
+        ("GET /parties/{p}/export/file", null, ["404 not_found", "403 owner_only", "403 owner_only", "404 not_found", "401 signed_out"]),
+        ("DELETE /parties/{p}/export", null, ["204", "403 owner_only", "403 owner_only", "404 not_found", "401 signed_out"]),
     ];
 
-    private readonly AccountsHost _host = new();
+    private readonly AccountsHost _host = new(("ReverseProxy:Clusters:checkme:Destinations:local:Address", "http://127.0.0.1:9"));
 
     private static object AnyStore => new { kind = "store", name = "Mill", access = "members" };
 

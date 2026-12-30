@@ -33,6 +33,9 @@ public sealed class FreePhotoStore(AccountsDbContext db, DefaultPlan defaultPlan
     /// <summary>The calendar month in UTC, as RecognitionService counts its photos.</summary>
     internal static int MonthOf(DateTimeOffset time) => time.UtcDateTime.Year * 12 + time.UtcDateTime.Month;
 
+    /// <summary>What <see cref="MonthOf"/> made of a month, such as <c>2026-12</c>.</summary>
+    internal static string MonthName(int month) => FormattableString.Invariant($"{(month - 1) / 12:0000}-{(month - 1) % 12 + 1:00}");
+
     /// <summary>For each owner of the party, the party that has their free photos.</summary>
     private async Task<IReadOnlyList<Choice>> ChooseAsync(Guid partyId, int month, CancellationToken cancellationToken)
     {

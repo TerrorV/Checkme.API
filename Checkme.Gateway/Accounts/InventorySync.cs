@@ -1,4 +1,3 @@
-using System.Threading.Channels;
 using Checkme.Accounts;
 using Yarp.ReverseProxy;
 
@@ -17,13 +16,9 @@ internal sealed partial class InventorySync(
     private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(1);
 
-    // No redirects: the key goes to InventoryService only. Not from IHttpClientFactory, whose log at Trace has the headers.
-    private readonly HttpClient _client = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false })
-    {
-        Timeout = TimeSpan.FromSeconds(30),
-    };
+    private readonly HttpClient _client = ServiceAddress.CreateClient(TimeSpan.FromSeconds(30));
 
-    private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+    private readonly WakeSignal _wake = new();
 
     /// <summary>The parties to tell about, each once, and in <see cref="_order"/> the one that has waited longest first.</summary>
     private readonly HashSet<Guid> _waiting = [];
@@ -38,7 +33,7 @@ internal sealed partial class InventorySync(
         if (settings.InventoryApiKey is not null)
         {
             Enqueue(partyId);
-            _wake.Writer.TryWrite(true);
+            _wake.Set();
         }
     }
 
@@ -82,7 +77,7 @@ internal sealed partial class InventorySync(
 
             try
             {
-                await WaitAsync(done ? Timeout.InfiniteTimeSpan : retry, stoppingToken);
+                await _wake.WaitAsync(done ? Timeout.InfiniteTimeSpan : retry, stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -90,20 +85,6 @@ internal sealed partial class InventorySync(
             }
 
             retry = done ? FirstRetry : retry * 2 < LongestRetry ? retry * 2 : LongestRetry;
-        }
-    }
-
-    /// <summary>Until there is something new, but not longer than <paramref name="longest"/>.</summary>
-    private async Task WaitAsync(TimeSpan longest, CancellationToken stoppingToken)
-    {
-        using var wait = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        wait.CancelAfter(longest);
-        try
-        {
-            await _wake.Reader.ReadAsync(wait.Token);
-        }
-        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
-        {
         }
     }
 
@@ -189,7 +170,7 @@ internal sealed partial class InventorySync(
             return false;
         }
 
-        var address = $"{Address()}/api/internal/parties/{partyId}";
+        var address = $"{ServiceAddress.Of(proxy, ServiceAddress.Inventory)}/api/internal/parties/{partyId}";
         using var request = party.Deleted
             ? new HttpRequestMessage(HttpMethod.Delete, address)
             : new HttpRequestMessage(HttpMethod.Put, address + "/intake-lists") { Content = JsonContent.Create(new { listIds = party.Lists }) };
@@ -209,12 +190,6 @@ internal sealed partial class InventorySync(
 
         return true;
     }
-
-    /// <summary>Where the reverse proxy finds InventoryService, so that the address is configured once.</summary>
-    private string Address() =>
-        proxy.TryGetCluster(InventoryGate.Cluster, out var cluster) && cluster.Destinations.Values.FirstOrDefault() is { } destination
-            ? destination.Model.Config.Address.TrimEnd('/')
-            : throw new InvalidOperationException($"ReverseProxy:Clusters:{InventoryGate.Cluster} has no destination.");
 
     private LogLevel ProblemLevel()
     {

@@ -44,6 +44,10 @@ internal static class AccountProblems
     public static IResult TooManyDocuments() =>
         Problem(StatusCodes.Status409Conflict, "too_many_documents", "There is no room for another list or store.");
 
+    /// <summary>With <see cref="SetRetryAfter"/>.</summary>
+    public static IResult ExportUnavailable() =>
+        Problem(StatusCodes.Status503ServiceUnavailable, "export_unavailable", "The data cannot be read now. Retry later.");
+
     /// <summary>One answer for unknown, used up, expired and withdrawn: it tells a guesser nothing.</summary>
     public static IResult InvitationInvalid() => Problem(StatusCodes.Status404NotFound, "invitation_invalid", "The invitation is not valid.");
 

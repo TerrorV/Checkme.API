@@ -148,6 +148,29 @@ public sealed class NewPartyRow
     public DateTimeOffset MadeAt { get; set; }
 }
 
+/// <summary>
+/// Table <c>exports</c>: the export of a party (<see cref="ExportStore"/>), one at most. It goes with the party; its file is
+/// deleted when there is no row for it.
+/// </summary>
+public sealed class ExportRow
+{
+    public Guid Id { get; set; }
+
+    public Guid PartyId { get; set; }
+
+    public ExportStatus Status { get; set; }
+
+    public DateTimeOffset StartedAt { get; set; }
+
+    /// <summary>Null while it is being made, like <see cref="ExpiresAt"/>.</summary>
+    public DateTimeOffset? FinishedAt { get; set; }
+
+    public DateTimeOffset? ExpiresAt { get; set; }
+
+    /// <summary>The size of the file, when there is one.</summary>
+    public long? Bytes { get; set; }
+}
+
 /// <summary>EF Core context for the accounts database, a SQLite file of its own (accounts-v1.md rule 6).</summary>
 public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : DbContext(options)
 {
@@ -168,6 +191,8 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
     public DbSet<FreePhotosRow> FreePhotos => Set<FreePhotosRow>();
 
     public DbSet<NewPartyRow> NewParties => Set<NewPartyRow>();
+
+    public DbSet<ExportRow> Exports => Set<ExportRow>();
 
     /// <summary>Null when there is no such party or the account does not belong to it.</summary>
     internal async Task<PartyRole?> RoleAsync(Guid accountId, Guid partyId, CancellationToken cancellationToken) =>
@@ -301,6 +326,21 @@ public sealed class AccountsDbContext(DbContextOptions<AccountsDbContext> option
             e.Property(r => r.Person).HasColumnName("person").HasMaxLength(64);
             e.Property(r => r.MadeAt).HasColumnName("made_at");
             e.HasIndex(r => new { r.Person, r.MadeAt });
+        });
+
+        modelBuilder.Entity<ExportRow>(e =>
+        {
+            e.ToTable("exports");
+            e.HasKey(r => r.Id);
+            e.HasOne<PartyRow>().WithMany().HasForeignKey(r => r.PartyId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(r => r.PartyId).HasColumnName("party_id");
+            e.Property(r => r.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+            e.Property(r => r.StartedAt).HasColumnName("started_at");
+            e.Property(r => r.FinishedAt).HasColumnName("finished_at");
+            e.Property(r => r.ExpiresAt).HasColumnName("expires_at");
+            e.Property(r => r.Bytes).HasColumnName("bytes");
+            e.HasIndex(r => r.PartyId).IsUnique();
         });
     }
 

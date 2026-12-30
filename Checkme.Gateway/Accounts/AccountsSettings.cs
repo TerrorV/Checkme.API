@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Checkme.Accounts;
+using Microsoft.Data.Sqlite;
 
 namespace Checkme.Gateway.Accounts;
 
@@ -82,6 +83,12 @@ public sealed partial class AccountsSettings
     /// <summary>Accounts that may be made from one address in an hour. Null: no limit.</summary>
     public required int? NewAccountsPerHour { get; init; }
 
+    /// <summary>Full path of the folder for the files of exports. By default <c>accounts-exports/</c> beside <c>accounts.db</c>.</summary>
+    public required string ExportFolder { get; init; }
+
+    /// <summary>An export stops when less than this would stay free on the disk of <see cref="ExportFolder"/>.</summary>
+    public required long ExportKeepFreeBytes { get; init; }
+
     /// <summary>Null when <c>Accounts:Enabled</c> is not true; then nothing else in the section is looked at.</summary>
     /// <exception cref="InvalidOperationException">The configuration is refused; the message names the setting.</exception>
     public static AccountsSettings? Read(IConfiguration configuration)
@@ -131,6 +138,12 @@ public sealed partial class AccountsSettings
             throw Refused($"Accounts:AllowInsecureHttp leaves sessions unprotected, and Accounts:PublicOrigin ({origin}) is a public address. {PrivateOnly}");
         }
 
+        var keepFree = section.GetValue("Exports:KeepFreeBytes", 1L << 30);
+        if (keepFree < 0)
+        {
+            throw Refused("Accounts:Exports:KeepFreeBytes must be a number of bytes, 0 or more.");
+        }
+
         var defaultPlan = ReadDefaultPlan(section["DefaultPlan"]);
         // Where only friends come in, or everyone may have everything, there is no limit that nobody asked for.
         var limited = isPublic && defaultPlan != PartyPlan.Unlimited;
@@ -152,6 +165,8 @@ public sealed partial class AccountsSettings
             NewAccountsPerHour = ReadLimit("NewAccountsPerHour", 20),
             RateLimitPermits = permits,
             RateLimitWindow = window,
+            ExportFolder = ReadExportFolder(section["Exports:Folder"], connectionString),
+            ExportKeepFreeBytes = keepFree,
         };
 
         int? ReadLimit(string name, int usual)
@@ -168,6 +183,18 @@ public sealed partial class AccountsSettings
         string.IsNullOrWhiteSpace(configured)
             ? PartyPlan.Free
             : PlanNames.Parse(configured.Trim()) ?? throw Refused($"Accounts:DefaultPlan must be {PlanNames.All}.");
+
+    private static string ReadExportFolder(string? configured, string connectionString)
+    {
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return Path.GetFullPath(configured.Trim());
+        }
+
+        // Relative to the working directory, as SQLite reads it.
+        var database = Path.GetFullPath(new SqliteConnectionStringBuilder(connectionString).DataSource);
+        return Path.Combine(Path.GetDirectoryName(database)!, Path.GetFileNameWithoutExtension(database) + "-exports");
+    }
 
     private static string? ReadInventoryApiKey(string? configured)
     {
