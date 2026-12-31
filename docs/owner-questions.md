@@ -49,6 +49,7 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 ## Q-09 Own brand and languages (PLAN D17, D18)
 - Status: ANSWERED 2026-12-22. Owner on name and colour: "surprize me". On languages: "i can do with english but localization is a must (id like to have bulgarian and spansih as a start apart from en".
 - Lead's choice: Domako, teal and amber (D17). Easy to change: one folder, `brand/domako/`.
+- Owner 2026-12-31: "We need to rebrand this. The domako is aweful"; then "do Restock as a temporary new" and "Lets try market or ink as colours". Now D37: Restock, the family app in Market, the portal in Ink, folder `brand/home/`. The final names are still the owner's to choose.
 
 ## Q-10 Platform direction: inventory first, accounts, one shared service (docs/analysis/platform-direction.md)
 - Status: ANSWERED 2026-12-26 on the direction and on sharing. Owner: "1 the new direction is the accounts and all? If so then yes ii approve", and on a list's QR code: "Id expect both options: to join a household or to do a simple shopping for a one off event(but the second could be dropped if adds too much complexity)". Result: PLAN D21 to D24, contract accounts-v1.md, tasks CM-091..106, INV-093..096, REC-008. This withdraws Q-08's "no shared instances, no accounts".
