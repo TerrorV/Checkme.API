@@ -91,7 +91,7 @@ Sizes: S = 0.5d, M = 1.5d. Estimates compare options; they are not commitments.
 | M6 Barcode on items | CM-060, CM-072 | API | Contract carries `barcode`; API runs under another product name | 1d |
 | M7 Scan and recognise | CM-061..065 | Client | Scanning a known product ticks it; an unknown one is linked once; a photo yields a confirmation sheet and applies only what is confirmed | 6d |
 | M8 White label | CM-070, CM-071, CM-073 | Client | The sample brand builds with its own name, icons and colours and runs as a plain checklist | 2.5d |
-| M9 Home brand and languages | CM-074..077, INV-091 | Client + API + Inventory | The local stack shows Domako in English, Bulgarian and Spanish; no English text left on a screen in the other two; Cyrillic names match whatever their case | 5d |
+| M9 Home brand and languages | CM-074..077, INV-091 | Client + API + Inventory | The local stack shows the home brand in English, Bulgarian and Spanish; no English text left on a screen in the other two; Cyrillic names match whatever their case | 5d |
 | M10 Store sections | CM-080, CM-082, CM-083 | API + Client | Items on a list show grouped by section in walking order, also offline; a second device opens the same store by link | 5d |
 | M11 Store map | CM-081, CM-084, CM-085 | API + Client | A map drawn on a phone-sized screen highlights the sections that still hold outstanding items | 3.5d |
 | M12 Recognition service | CM-086, CM-087 (with REC-001..007, INV-092) | API + Client | A key entered in the app makes the photo button appear; photos are answered through RecognitionService | 3d |
@@ -105,7 +105,7 @@ Sizes: S = 0.5d, M = 1.5d. Estimates compare options; they are not commitments.
 | M22 Saved pictures | CM-133 (with REC-018, INV-115) | Recognition + Inventory + Client | On a shelf of muesli the one on the saved picture is marked | 3d |
 | M23 Business portal | CM-134..138 (with INV-116, INV-117) | API + Inventory + Client | On the test phone a bakery and a 3D printing shop are set up, sell, make and see their day; a member of staff sees no price anywhere | 12d |
 | M24 Ready for strangers | CM-139, CM-140 (then CM-053, CM-106) | API + Client | Limits hold against one person with many households; a security review has no open finding | 3d |
-| M25 Rebrand | CM-144, CM-145 | Client + API | The test phone shows Restock in red and green and its portal in indigo; the word Domako is on no screen and in no file but the history | 1d |
+| M25 Rebrand | CM-144, CM-145 | Client + API | The test phone shows Restock in red and green and its portal in indigo; the old name is on no screen and in no file but the history | 1d |
 | M17 Will run out | CM-131, CM-132 (with INV-113, INV-114) | Inventory + Client | With eight weeks of made-up history the lists page names what runs out and what to use soon | 6d |
 | Later, not scheduled | - | Inventory + Client | Place codes, a photo of the cupboard as a recheck, several shots of one cart as one trip (60 minutes): analysis/platform-direction.md | - |
 | M18 Products and batches | CM-124, CM-125 (with INV-103..105) | Inventory + Client | "Sell 3 muffins" and "a batch of 20 muffins" as one step each | 5d |

@@ -118,4 +118,5 @@ The accounts database works the same way: `Checkme.Accounts/AccountsDbContext.cs
 ./scripts/check.sh
 ```
 
-Restores, builds (Release) and runs every test project; exits non-zero on any failure. CI runs the same script.
+Restores, builds (Release) and runs every test project, then `scripts/test-stack-brand.sh`, which checks with stand-ins
+for dotnet, npm and vite which brand the two stack scripts build; exits non-zero on any failure. CI runs the same script.

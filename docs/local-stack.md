@@ -32,7 +32,7 @@ browser / Playwright container
 - The origin is plain HTTP and not `localhost`, so browsers treat it as an insecure context: no service worker
   (the PWA install and offline start of CM-035 need HTTPS or localhost) and no camera for the scanner. The rest of
   the app works. The e2e smoke below needs both, so its browser uses an address on `127.0.0.1` on the node.
-- Which client is built is the brand (see Brand): by default the home brand `domako`, so the stack shows Domako.
+- Which client is built is the brand (see Brand): by default the home brand `home`, so the stack shows Restock.
 
 ## Commands
 
@@ -114,22 +114,23 @@ All run with `ASPNETCORE_ENVIRONMENT=Production`. No CORS origin is configured: 
 ## Brand
 
 `CHECKME_BRAND` in `config/stack.env` names the brand the client is built for: a folder `brand/<name>/` in the
-Check-me repo at `CHECKME_CLIENT_REF` (that repo's README, "Brands"). Unset or empty means `domako`, the home brand
-(PLAN.md D17), also in a `stack.env` from before this setting existed. A name without a folder stops the build
+Check-me repo at `CHECKME_CLIENT_REF` (that repo's README, "Brands"). Unset or empty means `home`, the home brand
+(PLAN.md D17 and D37), also in a `stack.env` from before this setting existed. Its folder was called `domako` before D37: a
+`stack.env` that still says so builds `home`, and the build says that in one line. A name without a folder stops the build
 before anything is published, and lists the brands there are:
 
 ```
-stack: unknown brand CHECKME_BRAND=nope: the client at 83bd35a... has no folder brand/nope (brands: default domako sample)
+stack: unknown brand CHECKME_BRAND=nope: the client at 83bd35a... has no folder brand/nope (brands: default home sample)
 ```
 
-Checkme.API and InventoryService go by the brand's `name` (`/health` answers `Domako API`), unless
+Checkme.API and InventoryService go by the brand's `name` (`/health` answers `Restock API`), unless
 `CHECKME_PRODUCT_NAME` or `INVENTORY_PRODUCT_NAME` is set. A `stack.env` copied from an older sample may still
 contain `CHECKME_PRODUCT_NAME=Checkme`; remove that line to let the name follow. The names come from the build in
 use, not from `stack.env`, so a changed `CHECKME_BRAND` does nothing until the next `scripts/stack.sh up`.
 
 **Back to the default brand:** set `CHECKME_BRAND=default` in `config/stack.env` and run `scripts/stack.sh up`. The
 client is then the plain Check-me app and both services are called `Check-me`; for the names from before brands, also
-set `CHECKME_PRODUCT_NAME=Checkme` and `INVENTORY_PRODUCT_NAME=Inventory`. To return, set `CHECKME_BRAND=domako` and
+set `CHECKME_PRODUCT_NAME=Checkme` and `INVENTORY_PRODUCT_NAME=Inventory`. To return, set `CHECKME_BRAND=home` and
 run `up` again. The brand changes no data: the databases, the lists' links and what browsers keep are the same in
 every brand. A browser may show the old tab icon for a while, because it caches `favicon.ico` by itself.
 

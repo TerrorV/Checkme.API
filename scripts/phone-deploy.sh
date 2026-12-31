@@ -16,7 +16,7 @@ host="${PHONE_HOST:-checkme-phone}"            # Host entry in ~/.ssh/config
 phone_dir="${PHONE_STACK_DIR:-checkme-stack}"  # relative to the phone's home
 phone_url="${PHONE_URL:-http://192.168.50.98:8480}"
 build="${PHONE_BUILD_DIR:-$HOME/phone-build}"
-brand="${CHECKME_BRAND:-domako}"
+brand="${CHECKME_BRAND:-home}"
 api_dir="${CHECKME_API_DIR:-$repo}";                            api_ref="${CHECKME_API_REF:-HEAD}"
 client_dir="${CHECKME_CLIENT_DIR:-$(dirname "$repo")/Check-me}"; client_ref="${CHECKME_CLIENT_REF:-HEAD}"
 inv_dir="${INVENTORY_DIR:-$(dirname "$repo")/InventoryService}"; inv_ref="${INVENTORY_REF:-HEAD}"
@@ -39,6 +39,10 @@ publish() { # project.csproj out. No runtime identifier: Termux's .NET is linux-
 
 cmd_build() {
   local src="$build/src" out="$build/app.building" api_sha client_sha inv_sha rec_sha product_name
+  if [[ "$brand" == domako ]]; then # its folder until D37
+    say "CHECKME_BRAND=domako is now called home: building home"
+    brand=home
+  fi
   rm -rf "$src" "$out"
   mkdir -p "$out"
   say "export sources"

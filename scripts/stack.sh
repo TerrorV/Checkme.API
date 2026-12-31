@@ -20,7 +20,7 @@
 # Accounts with test sign-in (docs/accounts-v1.md) are on with CHECKME_ACCOUNTS=test, off without. With them,
 # RECOGNITION_INCLUDED=on lets households recognise photos with the key in config/included.key.
 # PRODUCT_LOOKUP=on, with or without accounts, asks Open Food Facts what an unknown barcode is.
-# The client is built for the brand CHECKME_BRAND (a folder brand/<name>/ in Check-me; default domako).
+# The client is built for the brand CHECKME_BRAND (a folder brand/<name>/ in Check-me; default home).
 # Stack folder: $CHECKME_STACK_DIR (default ~/checkme-stack). Settings: $CHECKME_STACK_DIR/config/stack.env,
 # created from deploy/local/stack.env.sample. Nothing here talks to production.
 set -euo pipefail
@@ -103,7 +103,7 @@ load_config() {
   check_product_lookup
   CHECKME_PUBLIC_ORIGIN="${CHECKME_PUBLIC_ORIGIN:-http://$(hostname_for_urls):$STACK_PORT}"
   INVENTORY_POLL_INTERVAL="${INVENTORY_POLL_INTERVAL:-00:00:10}"
-  CHECKME_BRAND="${CHECKME_BRAND:-domako}"
+  CHECKME_BRAND="${CHECKME_BRAND:-home}"
   CHECKME_API_DIR="${CHECKME_API_DIR:-$repo}"
   CHECKME_API_REF="${CHECKME_API_REF:-HEAD}"
   CHECKME_CLIENT_DIR="${CHECKME_CLIENT_DIR:-$(dirname "$repo")/Check-me}"
@@ -219,6 +219,10 @@ cmd_build() {
   load_config
   # Built inside $build and moved to app.next when complete, so the next start never takes a failed build into use.
   local build="$stack/build" next="$stack/build/app" api_sha client_sha inv_sha rec_sha product_name
+  if [[ "$CHECKME_BRAND" == domako ]]; then # its folder until D37
+    say "CHECKME_BRAND=domako is now called home: building home"
+    CHECKME_BRAND=home
+  fi
   rm -rf "$build"
   mkdir -p "$next"
 

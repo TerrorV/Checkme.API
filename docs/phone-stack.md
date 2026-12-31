@@ -26,13 +26,14 @@ From the Checkme.API checkout on the Engineering node:
 | Command | What it does |
 | --- | --- |
 | `scripts/phone-deploy.sh deploy` | Build, copy, stop, back up, start on the phone, check over the network. About 3 minutes. When the backup fails nothing is started: run `start` for the new build without one. |
-| `scripts/phone-deploy.sh build` | Export each repo with `git archive` (default `HEAD`), publish the four .NET projects framework-dependent, build the client of `CHECKME_BRAND` (default `domako`), into `~/phone-build/app`. |
+| `scripts/phone-deploy.sh build` | Export each repo with `git archive` (default `HEAD`), publish the four .NET projects framework-dependent, build the client of `CHECKME_BRAND` (default `home`, which is Restock), into `~/phone-build/app`. |
 | `scripts/phone-deploy.sh push` | `rsync` the build to the phone's `~/checkme-stack/app.next` and copy `deploy/phone/phone-stack.sh` there. |
 | `scripts/phone-deploy.sh start` / `stop` / `restart` / `status` | Run the phone's script over SSH. `start` takes `app.next` into use; the previous build stays in `app.prev`. |
 | `scripts/phone-deploy.sh check` | From the node: `/gateway/health` 200, `/health` 200, `/` 200, `/api/v1/anything` 404, `/inventory/api/Items` 401 (404 with accounts on). Exit 1 when one differs. |
 
 The same variables as `scripts/stack.sh build` choose what is built: `CHECKME_API_REF`, `CHECKME_CLIENT_REF`,
 `INVENTORY_REF`, `RECOGNITION_REF`, the matching `*_DIR`, and `CHECKME_BRAND`. Uncommitted work is not deployed.
+With the default brand `/health` on the phone answers `Restock API`.
 `status` shows the build that runs (`BUILD_INFO`).
 
 The local stack on the node is not touched: other folder (`~/phone-build`), no shared ports.
