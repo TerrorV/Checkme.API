@@ -81,4 +81,6 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Status: OPEN, does not block the work.
 - Owner 2026-12-31: "the map.of the shop...its good that we have sections but perhaps an alternative map might be useful ad well based on isles".
 - Question: is this it: each section gets the number of its aisle, and the app draws the aisles itself, beside the drawn layout? Or should an aisle be more (two sides, a name, products placed along it)?
-- Working assumption: a number per section, no sides, drawn by the app.
+- Owner 2027-01-01: "all markets have aisles and various sections can be really close by or even sharing an aisle. Also the aisles form the markets layout naturally and build coridors". So aisles are the first way to lay out a store, not a second map; CM-148 rewritten before it started.
+- Still open: does a section need to lie in two aisles (drinks over aisles 4 and 5), or on one side of a corridor (left, right)? Both need a change of the contract.
+- Working assumption: a section is in one aisle, in an order along it, no sides; the app draws the corridors.
