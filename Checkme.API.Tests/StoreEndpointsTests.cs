@@ -300,6 +300,73 @@ public sealed class StoreEndpointsTests(CheckmeApiFactory factory) : IClassFixtu
             body.GetProperty("sections").GetRawText());
     }
 
+    // ---- aisles (rule 9) ----
+
+    [Fact]
+    public async Task Aisle_is_returned_with_its_section_changed_and_cleared_by_null_or_by_leaving_it_out()
+    {
+        var storeId = await CreateStore();
+        Guid dairy = Guid.NewGuid(), bakery = Guid.NewGuid(), drinks = Guid.NewGuid();
+        await PostOpsOk(storeId,
+            AddSection(dairy, "Dairy"), AddSection(bakery, "Bakery"), AddSection(drinks, "Drinks"),
+            SetMap(10, 8), SetBox(dairy, 0, 0, 1, 1),
+            SetAisle(dairy, 99), SetAisle(bakery, 99));
+
+        Assert.Equal(
+            $$$"""[{"id":"{{{dairy}}}","name":"Dairy","box":{"x":0,"y":0,"width":1,"height":1},"aisle":99},{"id":"{{{bakery}}}","name":"Bakery","aisle":99},{"id":"{{{drinks}}}","name":"Drinks"}]""",
+            (await GetStore(storeId)).GetProperty("sections").GetRawText());
+
+        await AssertResult(storeId, SetAisle(dairy, 1), "applied");
+        await AssertResult(storeId, SetAisle(dairy, 1), "noop");
+        var changed = await GetStore(storeId);
+        Assert.Equal(8, changed.GetProperty("version").GetInt32());
+        Assert.Equal(1, changed.GetProperty("sections")[0].GetProperty("aisle").GetInt32());
+
+        var withNull = $$"""{"ops":[{"opId":"{{Guid.NewGuid()}}","type":"setAisle","sectionId":"{{dairy}}","aisle":null}]}""";
+        using var response = await PostJson($"/api/v2/stores/{storeId}/ops", withNull);
+        Assert.Equal("applied", (await ReadJson(response)).GetProperty("results")[0].GetProperty("status").GetString());
+        await AssertResult(storeId, new { opId = Guid.NewGuid(), type = "setAisle", sectionId = bakery }, "applied");
+
+        var cleared = await GetStore(storeId);
+        Assert.Equal(10, cleared.GetProperty("version").GetInt32());
+        Assert.All(cleared.GetProperty("sections").EnumerateArray(), s => Assert.False(s.TryGetProperty("aisle", out _)));
+        await AssertResult(storeId, new { opId = Guid.NewGuid(), type = "setAisle", sectionId = bakery }, "noop");
+    }
+
+    [Fact]
+    public async Task Aisle_of_an_unknown_or_removed_section_is_rejected_with_not_found()
+    {
+        var storeId = await CreateStore();
+        var dairy = Guid.NewGuid();
+        await PostOpsOk(storeId, AddSection(dairy, "Dairy"), SetAisle(dairy, 3));
+
+        await AssertResult(storeId, SetAisle(Guid.NewGuid(), 1), "rejected", "not_found");
+        await AssertResult(storeId, new { opId = Guid.NewGuid(), type = "removeSection", sectionId = dairy }, "applied");
+        await AssertResult(storeId, SetAisle(dairy, 1), "rejected", "not_found");
+
+        Assert.Equal(0, (await GetStore(storeId)).GetProperty("sections").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Ops_of_a_client_that_does_not_know_aisles_leave_them_alone()
+    {
+        var storeId = await CreateStore();
+        var dairy = Guid.NewGuid();
+        await PostOpsOk(storeId, AddSection(dairy, "Dairy"), AddSection(Guid.NewGuid(), "Bakery"), SetAisle(dairy, 12));
+
+        await PostOpsOk(storeId,
+            new { opId = Guid.NewGuid(), type = "renameSection", sectionId = dairy, name = "Milk" },
+            new { opId = Guid.NewGuid(), type = "moveSection", sectionId = dairy },
+            new { opId = Guid.NewGuid(), type = "place", name = "Butter", sectionId = dairy },
+            SetMap(10, 8),
+            SetBox(dairy, 0, 0, 1, 1),
+            new { opId = Guid.NewGuid(), type = "setMap" });
+
+        Assert.Equal(
+            $$"""{"id":"{{dairy}}","name":"Milk","aisle":12}""",
+            (await GetStore(storeId)).GetProperty("sections")[1].GetRawText());
+    }
+
     public static TheoryData<string> MalformedBatches => new()
     {
         "",
@@ -321,6 +388,12 @@ public sealed class StoreEndpointsTests(CheckmeApiFactory factory) : IClassFixtu
         Batch(Op("setBox", "\"box\":{\"x\":0,\"y\":0,\"width\":1,\"height\":1}")),
         Batch(Op("setBox", $"\"sectionId\":\"{Guid.NewGuid()}\",\"box\":{{\"x\":0,\"y\":0,\"width\":1}}")),
         Batch(Op("setBox", $"\"sectionId\":\"{Guid.NewGuid()}\",\"box\":{{\"x\":0,\"y\":0,\"width\":0,\"height\":1}}")),
+        Batch(Op("setAisle", "\"aisle\":1")),
+        Batch(Op("setAisle", $"\"sectionId\":\"{Guid.NewGuid()}\",\"aisle\":0")),
+        Batch(Op("setAisle", $"\"sectionId\":\"{Guid.NewGuid()}\",\"aisle\":-1")),
+        Batch(Op("setAisle", $"\"sectionId\":\"{Guid.NewGuid()}\",\"aisle\":100")),
+        Batch(Op("setAisle", $"\"sectionId\":\"{Guid.NewGuid()}\",\"aisle\":1.5")),
+        Batch(Op("setAisle", $"\"sectionId\":\"{Guid.NewGuid()}\",\"aisle\":\"1\"")),
         Batch(Op("addSection", "\"name\":\"Dairy\"")),
         Batch(Op("addSection", $"\"sectionId\":\"{Guid.NewGuid()}\"")),
         Batch(Op("moveSection", $"\"sectionId\":\"{Guid.NewGuid()}\",\"beforeSectionId\":\"x\"")),
@@ -412,6 +485,9 @@ public sealed class StoreEndpointsTests(CheckmeApiFactory factory) : IClassFixtu
 
     private static object SetBox(Guid sectionId, int x, int y, int width, int height) =>
         new { opId = Guid.NewGuid(), type = "setBox", sectionId, box = new { x, y, width, height } };
+
+    private static object SetAisle(Guid sectionId, int aisle) =>
+        new { opId = Guid.NewGuid(), type = "setAisle", sectionId, aisle };
 
     /// <summary>Posts one op and checks its status and reason.</summary>
     private async Task AssertResult(Guid storeId, object op, string status, string? reason = null)

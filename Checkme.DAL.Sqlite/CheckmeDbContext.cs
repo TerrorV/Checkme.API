@@ -134,6 +134,7 @@ public sealed class CheckmeDbContext(DbContextOptions<CheckmeDbContext> options)
             e.Property(r => r.BoxY).HasColumnName("box_y");
             e.Property(r => r.BoxWidth).HasColumnName("box_width");
             e.Property(r => r.BoxHeight).HasColumnName("box_height");
+            e.Property(r => r.Aisle).HasColumnName("aisle");
             e.Property(r => r.Removed).HasColumnName("removed");
         });
 

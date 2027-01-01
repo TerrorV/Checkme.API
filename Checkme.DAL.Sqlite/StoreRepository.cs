@@ -138,6 +138,7 @@ public sealed class StoreRepository(CheckmeDbContext db, StoreWriteLocks locks, 
             row.Name = section.Name;
             row.Position = position;
             SetBox(row, section.Box);
+            row.Aisle = section.Aisle;
         }
 
         foreach (var id in store.RemovedSectionIds)
@@ -145,6 +146,7 @@ public sealed class StoreRepository(CheckmeDbContext db, StoreWriteLocks locks, 
             var row = RowFor(id);
             row.Removed = true;
             SetBox(row, null);
+            row.Aisle = null;
         }
 
         static void SetBox(SectionRow row, Box? box)
@@ -197,7 +199,7 @@ public sealed class StoreRepository(CheckmeDbContext db, StoreWriteLocks locks, 
             store.Id,
             store.Version,
             store.Name,
-            sections.Where(s => !s.Removed).Select(s => new Section(s.Id, s.Name, BoxOf(s))),
+            sections.Where(s => !s.Removed).Select(s => new Section(s.Id, s.Name, BoxOf(s), s.Aisle)),
             sections.Where(s => s.Removed).Select(s => s.Id),
             placements.Select(p => new Placement(p.Name, p.Barcode, p.SectionId)),
             appliedOps.Select(a => new StoreOpResult(a.OpId, a.Status, a.Reason)),

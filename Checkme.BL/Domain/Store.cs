@@ -113,7 +113,7 @@ public sealed class Store
         }
     }
 
-    /// <summary>Removes the section, its box and its placements, and remembers its id.</summary>
+    /// <summary>Removes the section, its box, its aisle and its placements, and remembers its id.</summary>
     internal void RemoveSection(int index)
     {
         var id = _sections[index].Id;

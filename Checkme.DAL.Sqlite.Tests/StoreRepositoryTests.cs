@@ -219,6 +219,31 @@ public sealed class StoreRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Aisles_round_trip_and_are_cleared()
+    {
+        var storeId = await NewStore();
+        Guid a = Id(), b = Id(), c = Id();
+        await Apply(storeId,
+            StoreOp.AddSection(Id(), a, "A"),
+            StoreOp.AddSection(Id(), b, "B"),
+            StoreOp.AddSection(Id(), c, "C"),
+            StoreOp.SetAisle(Id(), a, 99),
+            StoreOp.SetAisle(Id(), b, 1),
+            StoreOp.SetAisle(Id(), c, 1));
+        Assert.Equal(
+            [new Section(a, "A", Aisle: 99), new Section(b, "B", Aisle: 1), new Section(c, "C", Aisle: 1)],
+            (await Get(storeId)).Sections);
+
+        // A removed section keeps no aisle in its row.
+        await Apply(storeId, StoreOp.SetAisle(Id(), a, 2), StoreOp.SetAisle(Id(), b), StoreOp.RemoveSection(Id(), c));
+
+        Assert.Equal([new Section(a, "A", Aisle: 2), new Section(b, "B")], (await Get(storeId)).Sections);
+        await using var scope = _db.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<CheckmeDbContext>();
+        Assert.Null((await context.Sections.AsNoTracking().SingleAsync(s => s.StoreId == storeId && s.Id == c)).Aisle);
+    }
+
+    [Fact]
     public async Task Removed_section_ids_stay_used_across_requests()
     {
         var storeId = await NewStore();

@@ -46,6 +46,9 @@ public sealed class SectionRow
 
     public int? BoxHeight { get; set; }
 
+    /// <summary>Number of the section's aisle; null when it has none, and for a removed section.</summary>
+    public int? Aisle { get; set; }
+
     public bool Removed { get; set; }
 }
 

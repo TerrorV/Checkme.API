@@ -1221,6 +1221,12 @@
           },
           "box": {
             "$ref": "#/components/schemas/BoxDto"
+          },
+          "aisle": {
+            "maximum": 99,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -1296,6 +1302,12 @@
           },
           "box": {
             "$ref": "#/components/schemas/BoxDto"
+          },
+          "aisle": {
+            "maximum": 99,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -1371,7 +1383,8 @@
           "place",
           "unplace",
           "setMap",
-          "setBox"
+          "setBox",
+          "setAisle"
         ]
       },
       "Unit": {

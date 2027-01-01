@@ -24,7 +24,8 @@ public sealed record StoreOpDto(
     Guid? BeforeSectionId,
     [property: RegularExpression("^[0-9]{8,14}$")] string? Barcode,
     MapDto? Map,
-    BoxDto? Box);
+    BoxDto? Box,
+    [property: Range(StoreOpValidator.MinAisle, StoreOpValidator.MaxAisle)] int? Aisle);
 
 // Used in requests and responses, so that a client can send back what it read. The numbers are nullable for requests
 // only, as in StoreOpDto; a response always has them.
@@ -49,10 +50,14 @@ public sealed record BoxDto(
     public static BoxDto From(Box box) => new(box.X, box.Y, box.Width, box.Height);
 }
 
-public sealed record SectionDto(Guid Id, string Name, BoxDto? Box)
+public sealed record SectionDto(
+    Guid Id,
+    string Name,
+    BoxDto? Box,
+    [property: Range(StoreOpValidator.MinAisle, StoreOpValidator.MaxAisle)] int? Aisle)
 {
     public static SectionDto From(Section section) =>
-        new(section.Id, section.Name, section.Box is { } box ? BoxDto.From(box) : null);
+        new(section.Id, section.Name, section.Box is { } box ? BoxDto.From(box) : null, section.Aisle);
 }
 
 public sealed record PlacementDto(

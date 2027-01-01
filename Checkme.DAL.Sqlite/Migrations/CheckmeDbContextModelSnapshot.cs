@@ -269,6 +269,10 @@ namespace Checkme.DAL.Sqlite.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<int?>("Aisle")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("aisle");
+
                     b.Property<int?>("BoxHeight")
                         .HasColumnType("INTEGER")
                         .HasColumnName("box_height");

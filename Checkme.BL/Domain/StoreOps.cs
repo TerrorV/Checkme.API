@@ -1,7 +1,7 @@
 namespace Checkme.BL.Domain;
 
 /// <summary>
-/// Applies a batch of ops to a store following stores-v2.md rules 1-5, 7 and 8. Pure code: no I/O. The caller stores the
+/// Applies a batch of ops to a store following stores-v2.md rules 1-5 and 7-9. Pure code: no I/O. The caller stores the
 /// result in one transaction and serialises writers per store.
 /// </summary>
 public static class StoreOps
@@ -79,6 +79,7 @@ public static class StoreOps
             StoreOpType.Unplace => store.Unplace(op.Name!.Trim()) ? Outcome.Applied : Outcome.Noop,
             StoreOpType.SetMap => SetMap(store, op.Map),
             StoreOpType.SetBox => SetBox(store, op.SectionId!.Value, op.Box),
+            StoreOpType.SetAisle => SetAisle(store, op.SectionId!.Value, op.Aisle),
             _ => throw new ArgumentOutOfRangeException(nameof(op), op.Type, "Unknown op type."),
         };
 
@@ -247,6 +248,24 @@ public static class StoreOps
         }
 
         store.ReplaceSection(index, section with { Box = box });
+        return Outcome.Applied;
+    }
+
+    private static Outcome SetAisle(Store store, Guid sectionId, int? aisle)
+    {
+        var index = store.IndexOfSection(sectionId);
+        if (index < 0)
+        {
+            return Outcome.NotFound;
+        }
+
+        var section = store.Sections[index];
+        if (section.Aisle == aisle)
+        {
+            return Outcome.Noop;
+        }
+
+        store.ReplaceSection(index, section with { Aisle = aisle });
         return Outcome.Applied;
     }
 }

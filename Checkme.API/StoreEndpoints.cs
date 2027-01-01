@@ -155,7 +155,8 @@ public static class StoreEndpoints
             }
 
             // A missing opId becomes Guid.Empty, which StoreOpValidator reports as required.
-            ops.Add(new StoreOp(dto.OpId ?? Guid.Empty, type, dto.SectionId, dto.Name, dto.BeforeSectionId, dto.Barcode, map, box));
+            ops.Add(new StoreOp(
+                dto.OpId ?? Guid.Empty, type, dto.SectionId, dto.Name, dto.BeforeSectionId, dto.Barcode, map, box, dto.Aisle));
         }
 
         return (ops, errors);

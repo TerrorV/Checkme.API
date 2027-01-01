@@ -4,7 +4,8 @@ namespace Checkme.BL.Domain;
 /// <param name="Id">Section id.</param>
 /// <param name="Name">Unique within the store, ignoring case.</param>
 /// <param name="Box">Where the section is on the map; null when it is not drawn. Only a store with a map has boxes.</param>
-public sealed record Section(Guid Id, string Name, Box? Box = null);
+/// <param name="Aisle">Number of the aisle the section is in, which others may share; null when it has none (rule 9).</param>
+public sealed record Section(Guid Id, string Name, Box? Box = null, int? Aisle = null);
 
 /// <summary>The grid a store's layout is drawn on (stores-v2.md Map).</summary>
 public sealed record StoreMap(int Columns, int Rows, Cell? Entrance = null)
@@ -39,6 +40,7 @@ public enum StoreOpType
     Unplace,
     SetMap,
     SetBox,
+    SetAisle,
 }
 
 /// <summary>Outcome of one store operation (stores-v2.md StoreOpResult.status).</summary>
@@ -81,7 +83,8 @@ public sealed record StoreOp(
     Guid? BeforeSectionId = null,
     string? Barcode = null,
     StoreMap? Map = null,
-    Box? Box = null)
+    Box? Box = null,
+    int? Aisle = null)
 {
     public static StoreOp RenameStore(Guid opId, string name) =>
         new(opId, StoreOpType.RenameStore, Name: name);
@@ -114,6 +117,10 @@ public sealed record StoreOp(
     /// <summary>Without <paramref name="box"/> the section is taken off the map.</summary>
     public static StoreOp SetBox(Guid opId, Guid sectionId, Box? box = null) =>
         new(opId, StoreOpType.SetBox, sectionId, Box: box);
+
+    /// <summary>Without <paramref name="aisle"/> the section is in no aisle.</summary>
+    public static StoreOp SetAisle(Guid opId, Guid sectionId, int? aisle = null) =>
+        new(opId, StoreOpType.SetAisle, sectionId, Aisle: aisle);
 }
 
 /// <summary>Result of one store operation (stores-v2.md StoreOpResult).</summary>

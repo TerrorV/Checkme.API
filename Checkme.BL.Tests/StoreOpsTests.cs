@@ -2,7 +2,7 @@ using Checkme.BL.Domain;
 
 namespace Checkme.BL.Tests;
 
-/// <summary>stores-v2.md rules 1-5, 7 and 8, one or more tests each.</summary>
+/// <summary>stores-v2.md rules 1-5 and 7-9, one or more tests each.</summary>
 public sealed class StoreOpsTests
 {
     private const string BarcodeA = "3800000000017";
@@ -483,5 +483,88 @@ public sealed class StoreOpsTests
             result.Results.Select(r => r.Status));
         Assert.Equal(10, result.Version);
         Assert.Equal(2000, store.Placements.Count);
+    }
+
+    // ---- Rule 9: aisles ----
+
+    [Fact]
+    public void Rule9_setAisle_sets_changes_and_clears_an_aisle_without_a_map()
+    {
+        var dairy = AddSection("Dairy");
+        Assert.Null(_store.Sections[0].Aisle);
+
+        AssertApplied(StoreOp.SetAisle(Id(), dairy, 1));
+        AssertApplied(StoreOp.SetAisle(Id(), dairy, 99));
+        Assert.Equal(new Section(dairy, "Dairy", Aisle: 99), Assert.Single(_store.Sections));
+        AssertUnchanged(StoreOp.SetAisle(Id(), dairy, 99), StoreOpStatus.Noop);
+
+        AssertApplied(StoreOp.SetAisle(Id(), dairy));
+        Assert.Equal(new Section(dairy, "Dairy"), Assert.Single(_store.Sections));
+        AssertUnchanged(StoreOp.SetAisle(Id(), dairy), StoreOpStatus.Noop);
+    }
+
+    [Fact]
+    public void Rule9_sections_may_share_an_aisle_and_keep_their_walking_order()
+    {
+        Guid dairy = AddSection("Dairy"), bakery = AddSection("Bakery"), drinks = AddSection("Drinks");
+
+        AssertApplied(StoreOp.SetAisle(Id(), dairy, 7));
+        AssertApplied(StoreOp.SetAisle(Id(), bakery, 2));
+        AssertApplied(StoreOp.SetAisle(Id(), drinks, 7));
+
+        Assert.Equal(
+            [new Section(dairy, "Dairy", Aisle: 7), new Section(bakery, "Bakery", Aisle: 2), new Section(drinks, "Drinks", Aisle: 7)],
+            _store.Sections);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(100)]
+    public void Rule9_an_aisle_outside_1_to_99_is_malformed_and_changes_nothing(int aisle)
+    {
+        var dairy = AddSection("Dairy");
+        Apply(StoreOp.SetAisle(Id(), dairy, 5));
+        var before = Snapshot();
+
+        Assert.Throws<ArgumentException>(() => Apply(StoreOp.SetAisle(Id(), dairy, 6), StoreOp.SetAisle(Id(), dairy, aisle)));
+
+        Assert.Equal(before, Snapshot());
+    }
+
+    [Fact]
+    public void Rule9_setAisle_of_an_unknown_or_removed_section_is_not_found()
+    {
+        var removed = AddSection("Dairy");
+        Apply(StoreOp.SetAisle(Id(), removed, 3), StoreOp.RemoveSection(Id(), removed));
+
+        foreach (var gone in new[] { Id(), removed })
+        {
+            AssertUnchanged(StoreOp.SetAisle(Id(), gone, 1), StoreOpStatus.Rejected, StoreOpReasons.NotFound);
+            AssertUnchanged(StoreOp.SetAisle(Id(), gone), StoreOpStatus.Rejected, StoreOpReasons.NotFound);
+        }
+    }
+
+    [Fact]
+    public void Rule9_no_other_op_touches_an_aisle_and_an_aisle_touches_nothing_else()
+    {
+        var dairy = AddSection("Dairy");
+        AddSection("Bakery");
+        var map = new StoreMap(10, 8, new Cell(0, 0));
+        var box = new Box(1, 1, 2, 2);
+        Apply(StoreOp.SetMap(Id(), map), StoreOp.SetBox(Id(), dairy, box), StoreOp.Place(Id(), "Milk", dairy, BarcodeA));
+
+        AssertApplied(StoreOp.SetAisle(Id(), dairy, 4));
+        Assert.Equal(new Section(dairy, "Dairy", box, 4), _store.Sections[0]);
+        Assert.Equal(map, _store.Map);
+        Assert.Equal(new Placement("Milk", BarcodeA, dairy), Assert.Single(_store.Placements));
+
+        AssertApplied(StoreOp.RenameSection(Id(), dairy, "Milk and eggs"));
+        AssertApplied(StoreOp.MoveSection(Id(), dairy));
+        AssertApplied(StoreOp.SetBox(Id(), dairy, new Box(0, 0, 1, 1)));
+        Assert.Equal(new Section(dairy, "Milk and eggs", new Box(0, 0, 1, 1), 4), _store.Sections[1]);
+
+        AssertApplied(StoreOp.SetMap(Id()));
+        Assert.Equal(new Section(dairy, "Milk and eggs", Aisle: 4), _store.Sections[1]);
     }
 }

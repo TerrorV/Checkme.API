@@ -2,7 +2,7 @@ namespace Checkme.BL.Domain;
 
 /// <summary>
 /// Shape checks from stores-v2.md that make a request malformed (HTTP 400): batch size, required fields per op type,
-/// name length, barcode format, map and box size.
+/// name length, barcode format, map and box size, aisle number.
 /// </summary>
 public static class StoreOpValidator
 {
@@ -11,6 +11,8 @@ public static class StoreOpValidator
     public const int MaxPlacementNameLength = OpValidator.MaxNameLength;
     public const int MinMapSide = 4;
     public const int MaxMapSide = 40;
+    public const int MinAisle = 1;
+    public const int MaxAisle = 99;
 
     /// <summary>Returns one message per problem; empty when the batch is well formed.</summary>
     public static IReadOnlyList<string> Validate(IReadOnlyList<StoreOp> ops) => OpValidator.ValidateBatch(ops, ValidateOp);
@@ -68,6 +70,11 @@ public static class StoreOpValidator
         if (op.Type == StoreOpType.SetBox && op.Box is { } box && (box.Width < 1 || box.Height < 1))
         {
             yield return "box must have a width and height of at least 1.";
+        }
+
+        if (op.Type == StoreOpType.SetAisle && op.Aisle is < MinAisle or > MaxAisle)
+        {
+            yield return $"aisle must be {MinAisle} to {MaxAisle}.";
         }
     }
 

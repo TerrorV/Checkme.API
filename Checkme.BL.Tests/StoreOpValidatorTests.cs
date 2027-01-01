@@ -27,6 +27,9 @@ public sealed class StoreOpValidatorTests
             StoreOp.SetMap(Id(), new StoreMap(40, 4, new Cell(-1, 99))), // rejected by rule 7, not malformed
             StoreOp.SetBox(Id(), Id()),
             StoreOp.SetBox(Id(), Id(), new Box(-1, 99, 1, 1000)),
+            StoreOp.SetAisle(Id(), Id()),
+            StoreOp.SetAisle(Id(), Id(), 1),
+            StoreOp.SetAisle(Id(), Id(), 99),
         ];
 
         Assert.Empty(StoreOpValidator.Validate(ops));
@@ -70,6 +73,10 @@ public sealed class StoreOpValidatorTests
             new(Id(), StoreOpType.SetBox),
             StoreOp.SetBox(Id(), Id(), new Box(0, 0, 0, 1)),
             StoreOp.SetBox(Id(), Id(), new Box(0, 0, 1, -1)),
+            new(Id(), StoreOpType.SetAisle, Aisle: 1),
+            StoreOp.SetAisle(Id(), Id(), 0),
+            StoreOp.SetAisle(Id(), Id(), -1),
+            StoreOp.SetAisle(Id(), Id(), 100),
             new(Id(), (StoreOpType)99),
             null!,
         ];
