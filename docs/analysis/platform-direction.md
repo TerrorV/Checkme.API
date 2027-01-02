@@ -161,7 +161,7 @@ No task is added, removed or re-ordered by this document.
 
 ## Future idea: self-checkout with supermarkets (owner 2027-01-02)
 
-Owner: "self checkout integration with supermarkets(scan all products and pay straight away). Future ideas". Recorded, not scheduled; no task exists. What follows is the lead's first thinking, nothing of it was researched.
+Owner: "self checkout integration with supermarkets(scan all products and pay straight away). Future ideas". Recorded, not scheduled; no task exists. What follows is the lead's first thinking, nothing of it was researched. (Later the same day: prices of everyday goods are published daily, see published-prices.md; that helps step 1.)
 
 - **The idea:** scan each product while it goes into the cart, pay in the app, leave without a queue.
 - **What exists already:** barcode scanning, lists, stores with aisles, spending from receipts, stock that fills itself.

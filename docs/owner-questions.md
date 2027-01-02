@@ -84,3 +84,7 @@ The single list of decisions waiting on the owner. Agents keep working on the wo
 - Owner 2027-01-01: "all markets have aisles and various sections can be really close by or even sharing an aisle. Also the aisles form the markets layout naturally and build coridors". So aisles are the first way to lay out a store, not a second map; CM-148 rewritten before it started.
 - Still open: does a section need to lie in two aisles (drinks over aisles 4 and 5), or on one side of a corridor (left, right)? Both need a change of the contract.
 - Working assumption: a section is in one aisle, in an order along it, no sides; the app draws the corridors.
+
+## Q-16 Published prices (PLAN D39; CM-150..152)
+- Before the public address opens: ask the Commission for Consumer Protection whether its open data may be shown in an app that also has paid plans. Assumption until then: yes, with the source named, as the terms of kzp.bg say for its site; used on the test phone only.
+- The duty to publish ends 2027-08-09. Assumption: the comparison is switched off if the data ends.
