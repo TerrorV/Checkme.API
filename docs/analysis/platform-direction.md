@@ -158,3 +158,16 @@ Read from the plans and the client, not from a full review of InventoryService.
 - Not affected: CM-087 and REC-007 (recognition).
 
 No task is added, removed or re-ordered by this document.
+
+## Future idea: self-checkout with supermarkets (owner 2027-01-02)
+
+Owner: "self checkout integration with supermarkets(scan all products and pay straight away). Future ideas". Recorded, not scheduled; no task exists. What follows is the lead's first thinking, nothing of it was researched.
+
+- **The idea:** scan each product while it goes into the cart, pay in the app, leave without a queue.
+- **What exists already:** barcode scanning, lists, stores with aisles, spending from receipts, stock that fills itself.
+- **What only a shop can give:** its prices and offers, goods sold by weight, age checks, checks against theft, the payment and the fiscal receipt. So it needs an agreement with a chain and a way into its till system; the app cannot do it alone.
+- **Possible steps, each of use by itself:**
+  1. Without a partner: scan while shopping, tick the list, show a running total from prices on earlier receipts, marked as an estimate. Payment stays at the till.
+  2. One small independent shop, perhaps one that uses the business portal: its own prices, the cart handed to its till as a QR code. The shop's till takes the money and prints the receipt.
+  3. A chain: payment in the app through the chain's system or a payment provider.
+- **To find out before step 2:** the rules for fiscal receipts when paying in an app (Bulgaria first), which till systems small shops use and whether they take a cart from outside, whether chains offer any access, who is liable for a wrong price. PLAN D35 (the portal is not a cash register) stands until the owner decides otherwise.

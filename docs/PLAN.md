@@ -109,7 +109,7 @@ Sizes: S = 0.5d, M = 1.5d. Estimates compare options; they are not commitments.
 | M25 Rebrand | CM-144, CM-145 | Client + API | The test phone shows Restock in red and green and its portal in indigo; the old name is on no screen and in no file but the history | 1d |
 | M26 Add by hand, aisles | CM-146, CM-147, CM-148 | Client + API | On the test phone a new household has an item in stock within a minute of opening the inventory; a store with aisle numbers shows its aisles while shopping without a drawn map | 4d |
 | M17 Will run out | CM-131, CM-132 (with INV-113, INV-114) | Inventory + Client | With eight weeks of made-up history the lists page names what runs out and what to use soon | 6d |
-| Later, not scheduled | - | Inventory + Client | Place codes, a photo of the cupboard as a recheck, several shots of one cart as one trip (60 minutes): analysis/platform-direction.md | - |
+| Later, not scheduled | - | Inventory + Client | Place codes, a photo of the cupboard as a recheck, several shots of one cart as one trip (60 minutes); self-checkout with supermarkets (owner 2027-01-02): analysis/platform-direction.md | - |
 | M18 Products and batches | CM-124, CM-125 (with INV-103..105) | Inventory + Client | "Sell 3 muffins" and "a batch of 20 muffins" as one step each | 5d |
 
 The Client track can start CM-030 as soon as CM-001 is done and needs CM-016 from CM-032 on. M4 needs InventoryService M2-M4 for the matching screens.
